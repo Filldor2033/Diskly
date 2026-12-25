@@ -45,7 +45,8 @@ public partial class MainWindow
 
     void StudyChanged(object sender,SelectionChangedEventArgs e)
     {
-        if (ready && Studying && !configuring && StudySnapshot.SelectedIndex >= 0) SelectStudy();
+        if (ready && Cleaning && !configuring && StudySnapshot.SelectedIndex >= 0) ChangeCleanSnapshot();
+        else if (ready && Studying && !configuring && StudySnapshot.SelectedIndex >= 0) SelectStudy();
     }
 
     void SelectStudy()

@@ -6,6 +6,7 @@ namespace Diskly;
 
 public sealed partial class Storage(string folder)
 {
+    internal int BufferLimit { get; init; } = 24 * 1024 * 1024;
     readonly string data = Path.GetFullPath(folder);
     public bool LightTheme()
     {
@@ -96,7 +97,7 @@ public sealed partial class Storage(string folder)
         using var db = Open();
         using (var setup = Command(db, """
             ATTACH DATABASE $file AS scratch;
-            CREATE TABLE scratch.pending (folder INTEGER, path TEXT, bytes INTEGER, modified INTEGER,
+            CREATE TABLE scratch.pending (folder INTEGER, path TEXT, bytes INTEGER, modified INTEGER, created INTEGER, written INTEGER,
                 PRIMARY KEY(folder,path)) WITHOUT ROWID;
             """))
         {
@@ -108,22 +109,47 @@ public sealed partial class Storage(string folder)
         begin.Parameters.AddWithValue("$root", root);
         begin.Parameters.AddWithValue("$time", DateTime.UtcNow.Ticks);
         long id = (long)begin.ExecuteScalar()!;
-        using var write = Command(db, "INSERT INTO scratch.pending VALUES($dir,$path,$size,$day)", tx);
+        using var write = Command(db, "INSERT INTO scratch.pending VALUES($dir,$path,$size,$day,$created,$written)", tx);
         var day = write.Parameters.Add("$day", SqliteType.Integer);
         var type = write.Parameters.Add("$dir", SqliteType.Integer);
         var path = write.Parameters.Add("$path", SqliteType.Text);
         var size = write.Parameters.Add("$size", SqliteType.Integer);
+        var creation = write.Parameters.Add("$created", SqliteType.Integer);
+        var lastWrite = write.Parameters.Add("$written", SqliteType.Integer);
         write.Prepare();
         long bytes = 0, files = 0, folders = 0, missed = 0, links = 0;
         var timer = Stopwatch.StartNew();
         int prefix = root.Length + (Path.EndsInDirectorySeparator(root) ? 0 : 1);
-        void Record(string full, bool directory, long length, int modified = 0)
+        // Avoid a temporary SQLite index for short scans. Spill both lists at a
+        // bounded memory threshold; both paths use the same UTF-8 ordering.
+        List<Item>[] buffer = [new(),new()];
+        long footprint = 0;
+        bool spilled = false;
+        void Insert(int kind, Item item)
         {
-            day.Value = modified;
-            type.Value = directory ? 1 : 0;
-            path.Value = full[prefix..];
-            size.Value = length;
+            token.ThrowIfCancellationRequested();
+            type.Value = kind;
+            path.Value = item.Path;
+            size.Value = item.Bytes;
+            day.Value = item.Modified;
+            creation.Value = item.Created;
+            lastWrite.Value = item.Written;
             write.ExecuteNonQuery();
+        }
+        void Record(string full, bool directory, long length, long created=0, long written=0)
+        {
+            int kind = directory ? 1 : 0;
+            var row = new Item(full[prefix..],length,(int)(written / TimeSpan.TicksPerDay), created,written);
+            if (spilled) { Insert(kind,row); return; }
+            buffer[kind].Add(row);
+            footprint += row.Path.Length*2 + 96;
+            if (footprint < BufferLimit) return;
+            spilled=true;
+            for(int i=0;i<2;i++)
+            {
+                foreach(var pending in buffer[i]) Insert(i,pending);
+                buffer[i]=new();
+            }
         }
         void Skip(string full, string reason, bool link = false)
         {
@@ -177,7 +203,7 @@ public sealed partial class Storage(string folder)
                     else
                     {
                         long length = ((FileInfo)item).Length;
-                        Record(item.FullName, false, length, (int)(item.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerDay));
+                        Record(item.FullName, false, length, item.CreationTimeUtc.Ticks, item.LastWriteTimeUtc.Ticks);
                         frame.Bytes += length;
                         bytes += length;
                         files++;
@@ -193,7 +219,9 @@ public sealed partial class Storage(string folder)
         foreach (bool dirs in new[] { false, true })
         {
             progress.Report(new(dirs ? "Сохраняем папки…" : "Сжимаем список файлов…", files, folders, bytes, missed, links));
-            Pack(db, tx, id, dirs, Unpacked(db, tx, id, dirs, true, token),token);
+            var list = buffer[dirs ? 1 : 0];
+            if (!spilled) list.Sort((a,b) => PathOrder(a.Path,b.Path));
+            Pack(db, tx, id, dirs, spilled ? Unpacked(db, tx, id, dirs, true, token) : list,token);
         }
         using var end = Command(db, """
             UPDATE scans SET bytes=$bytes,files=$files,folders=$folders,missed=$missed,links=$links,free=$free

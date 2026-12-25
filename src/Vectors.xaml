@@ -50,4 +50,5 @@
    </DrawingGroup>
   </DrawingImage.Drawing>
  </DrawingImage>
+ <Geometry x:Key="iClean">M15 3L21 9 12 18 6 12Z M6 12L2 16 7 21H17 M12 18L9 21 M5 4V8 M3 6H7</Geometry>
 </ResourceDictionary>

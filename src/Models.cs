@@ -75,6 +75,8 @@ public abstract record SnapshotRow : INotifyPropertyChanged
 
 public record Entry(string Relative, long? Before, long? After) : SnapshotRow
 {
+    public bool? Marked { get; set; }
+    public bool CanPick => After.HasValue && !Recycled;
     public long Difference => (After ?? 0) - (Before ?? 0);
     public long Magnitude => Math.Abs(Difference);
     public Change Kind => Before is null ? Change.Added : After is null ? Change.Removed

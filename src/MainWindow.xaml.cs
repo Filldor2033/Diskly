@@ -31,6 +31,7 @@ public partial class MainWindow : Window
         SourceInitialized += (_,_) => ((System.Windows.Interop.HwndSource)PresentationSource.FromVisual(this)).AddHook(WindowMessage);
         InitializeComponent();
         SetTheme(store.LightTheme());
+        PreviewKeyDown += CleanShortcut;
     }
 
     async void Start(object sender, RoutedEventArgs e)
@@ -121,7 +122,7 @@ public partial class MainWindow : Window
 
     void EmptyState(string title, string text)
     {
-        AnalysisPanel.Visibility = Visibility.Collapsed;
+        CleanupPanel.Visibility = AnalysisPanel.Visibility = Visibility.Collapsed;
         ResultsView.Visibility = HistoryView.Visibility = Working.Visibility = Visibility.Collapsed;
         Empty.Visibility = Visibility.Visible;
         EmptyTitle.Text = title;
@@ -133,12 +134,13 @@ public partial class MainWindow : Window
     {
         if (!ready || closing) return;
         active?.Cancel();
-        StudySnapshot.Visibility = AnalysisPanel.Visibility = Notice.Visibility = ResultsView.Visibility = HistoryView.Visibility = Working.Visibility =
+        CleanupPanel.Visibility = StudySnapshot.Visibility = AnalysisPanel.Visibility = Notice.Visibility = ResultsView.Visibility = HistoryView.Visibility = Working.Visibility =
             Empty.Visibility = Comparison.Visibility = Totals.Visibility = Visibility.Collapsed;
         Overview.Visibility = Show(Home.IsChecked == true);
         Pager.Visibility = Show(Home.IsChecked == true && volumes.Count > 1);
         baseline = null;
-        if (Studying) RenderStudy();
+        if (Cleaning) OpenCleanup();
+        else if (Studying) RenderStudy();
         else if (Log.IsChecked == true)
         {
             Heading.Text = "История снимков";
@@ -271,6 +273,8 @@ public partial class MainWindow : Window
         Summary.Text = Comparing ? info + (Folders ? "   ·   Папки включают вложенные данные" : "   ·   По величине изменения")
             : $"{selected.Caption}   ·   {info}";
         Summary.ToolTip = Summary.Text;
+        SetSelectionScope(selected);
+        MarkOverview(rows);
         Rows.ItemsSource = rows;
         if (rows.Count > 0) Rows.ScrollIntoView(rows[0]);
         NoRows.Text = count > 0 ? "" : Comparing ? "Таких изменений нет" : Folders ? "Нет вложенных папок" : "Нет файлов";
@@ -278,7 +282,7 @@ public partial class MainWindow : Window
 
     void Busy(string title, bool cancel)
     {
-        AnalysisPanel.Visibility = Visibility.Collapsed;
+        CleanupPanel.Visibility = AnalysisPanel.Visibility = Visibility.Collapsed;
         Empty.Visibility = ResultsView.Visibility = HistoryView.Visibility = Notice.Visibility = Visibility.Collapsed;
         Working.Visibility = Visibility.Visible;
         Job.Text = title;
@@ -387,6 +391,7 @@ public partial class MainWindow : Window
 
     void ClosingWindow(object? sender, CancelEventArgs e)
     {
+        if (batchRunning) { active?.Cancel(); e.Cancel=true; return; }
         closing = true;
         active?.Cancel();
         e.Cancel = scanning || maintaining;

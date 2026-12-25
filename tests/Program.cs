@@ -246,6 +246,127 @@ class Checks
         output.Write(images.ToArray());
     }
 
+    static Storage lab=null!;
+    static void CleanupTests()
+    {
+        lab=new Storage(Path.Combine(work,"cleanup-db"));
+        lab.History();
+        string dir=Directory.CreateDirectory(Path.Combine(work,"session")).FullName;
+        void Make(string path,int n,byte value=0)
+        {
+            string full=Path.Combine(dir,path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            using(var file=File.Create(full))
+            {
+                file.SetLength(n); if(n!=0)file.WriteByte(value);
+            }
+            File.SetLastWriteTimeUtc(full,DateTime.UtcNow.AddDays(-55));
+        }
+        Make(@"NVIDIA\DXCache\a412.nvph",31*MB);
+        Make(@"NVIDIA\DXCache\b942.nvph",23*MB);
+        Make(@"NVIDIA\DXCache\c542.nvph",17*MB);
+        Make(@"NVIDIA\DXCache\d552.nvph",9*MB);
+        Make(@"Downloads\setup.exe",2*MB);
+        Make(@"Downloads\setup (1).exe",2*MB);
+        Make(@"Downloads\setup (2).exe",2*MB,1);
+        Make(@"Downloads\setup (3).exe",2*MB);
+        Make(@"Проект\Исходники\Камера 1.mp4",6*MB);
+        Make(@"Проект\Сцена.prproj",456);
+        Make(@"CapCut\User Data\Cache\preview.tmp",12*MB);
+        Make(@"Saved\Logs\session.log",3*MB);
+        Make(@"NuGet\v3-cache\source.dat",4*MB);
+        Make(@"Adobe\Common\Media Cache Files\preview.cfa",10*MB);
+        for(int i=0;i<230;i++)Make(@"Папка\файл"+i+".txt",100+i);
+        var progress=new Capture(_=>{});
+        lab.Scan(dir,progress,default);
+        var snap=lab.History()[0];
+        var files=lab.Catalog(snap,default);
+        Check(files.Count==244 && files.All(f=>f.Created>0 && f.Written>0),"0.4 precise timestamps, full list beyond 200");
+        var fallback=new Storage(Path.Combine(work,"cleanup-db")){BufferLimit=1};
+        fallback.Scan(dir,progress,default);
+        snap=lab.History()[0];
+        Check(files.SequenceEqual(lab.Catalog(snap,default)) && lab.Read(snap,lab.History()[1],false,default).Count(Change.All)==0,"SQLite spill and RAM snapshot agree");
+        var advice=CatalogView.Groups(snap,files,0,"",default);
+        Check(advice.Any(g=>g.Label=="Шейдеры NVIDIA"&&g.Files.Count==4)&&advice.Any(g=>g.Label=="NuGet · HTTP"),"Cleanup groups");
+        var project=CatalogView.Groups(snap,files,2,"",default).Single(g=>g.Label=="Проект");
+        Check(project.Tag==DateTime.Now.ToString("dd.MM.yyyy") && project.Files.Count==2,"Project activity ignores camera dates");
+        var p=new Progress<string>();
+        var cats=Inspection.Duplicates(snap,files,MB,p,default);
+        Check(cats.Groups.Count==1 && cats.Groups.Single().Files.Count==3,"Hash excludes same-size nonduplicate");
+        var cancel=new CancellationToken(true);
+        try{ Inspection.Duplicates(snap,files,1,p,cancel); throw new Exception("Hash not cancelled"); }
+        catch(OperationCanceledException){Check(true,"Cancel hashing");}
+        var sample=Drivers.Parse("Published Name: oem7.inf\nOriginal Name: nv.inf\nProvider Name: NVIDIA\nClass GUID: {4d36e968-e325-11ce-bfc1-08002be10318}\nVersion: 32.0.15.4567\n\nPublished Name: oem6.inf\nOriginal Name: nv.inf\nProvider Name: NVIDIA\nClass GUID: {4d36e968-e325-11ce-bfc1-08002be10318}\nVersion: 32.0.15.4566","Driver: oem7.inf");
+        Check(sample.Count==2&&sample[0].State=="Назначен устройству"&&sample[1].State=="Резервная версия","Driver association and reserve");
+        var targets=files.Where(f=>f.Relative.StartsWith("Папка\\")).Take(3).ToArray();
+        var plan=Batch.Check(snap,targets,[],p,default);
+        Check(plan.All(l=>l.Target!=null),"Live batch preflight");
+        var locked=new HashSet<string>{Path.Combine(dir,"Папка")};
+        Check(Batch.Check(snap,targets,locked,p,default).All(l=>l.Target==null),"Folder guard");
+        Check(Batch.Run(lab,plan,true,IntPtr.Zero,p,cancel).Count==0,"Cancel before deletion");
+        File.AppendAllText(targets[2].Full(snap),"changed");
+        var result=Batch.Run(lab,plan,true,IntPtr.Zero,p,default);
+        Check(result.Count(t=>t.Error==null)==2 && File.Exists(targets[2].Full(snap)) && !File.Exists(targets[0].Full(snap)),"Batch deletes only unchanged selected fixtures");
+        lab.Scan(dir,progress,default);
+    }
+
+    static void CleanUI(Func<List<Volume>> demo)
+    {
+        window = new MainWindow(lab,demo) { WindowStartupLocation=WindowStartupLocation.Manual,Left=-4200,Top=0,ShowInTaskbar=false };
+        window.Show();
+        Check(window.Title=="Diskly","Window title only contains the product name");
+        Wait(()=>Find<DockPanel>("ResultsView").IsVisible);
+        Find<RadioButton>("Clean").IsChecked=true;
+        Wait(()=>Find<Grid>("CleanupPanel").IsVisible);
+        Check(Find<ListBox>("CleanFiles").Items.Count==4,"Recommendation UI");
+        var all=Find<CheckBox>("AllShown");
+        all.IsChecked=true;all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Wait(()=>Find<Button>("ChosenTab").Content.ToString()!.EndsWith("4"));
+        var first=Find<ListBox>("CleanFiles");
+        first.UpdateLayout();
+        var box=GetChecks(first).First();
+        box.IsChecked=false;box.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Check(all.IsChecked==null && Find<Button>("ChosenTab").Content.ToString()!.EndsWith("3"),"Partial group and correct selected count");
+        Screenshot("cleanup");
+        Press("ChosenTab");
+        Wait(()=>Find<Grid>("CleanupPanel").IsVisible && first.Items.Count==3);
+        Find<RadioButton>("DupTab").IsChecked=true;
+        Wait(()=>Find<Button>("HashButton").IsVisible);
+        Press("HashButton");
+        Wait(()=>Find<Grid>("CleanupPanel").IsVisible && first.Items.Count==3);
+        Screenshot("duplicates");
+        Press("LeaveNewest");
+        Check(Find<Button>("ChosenTab").Content.ToString()!.EndsWith("5"),"Keep one of three duplicates");
+        Find<RadioButton>("BrowseTab").IsChecked=true;
+        Wait(()=>Find<Grid>("CleanupPanel").IsVisible);
+        Find<TextBox>("Query").Text="файл";
+        Wait(()=>first.Items.Count==228);
+        Check(first.Items.Count>200,"Full search without overview limit");
+        window.Close();
+        window = new MainWindow(lab,demo) { WindowStartupLocation=WindowStartupLocation.Manual,Left=-4200,Top=0,Width=960,Height=650,ShowInTaskbar=false };
+        window.Show();
+        Wait(()=>Find<Button>("QuickChoice").IsVisible);
+        Press("QuickChoice");
+        Wait(()=>Find<Grid>("CleanupPanel").IsVisible && Find<ListBox>("CleanFiles").Items.Count==5);
+        Check(true,"Selection persisted across restart");
+        Screenshot("selected-small");
+        var snap=lab.History().First();
+        var dlg=new BatchDialog(Batch.Check(snap,lab.Catalog(snap,default).Take(4),[],new Progress<string>(),default)){Owner=window,ShowInTaskbar=false};
+        dlg.Show();Screenshot("batch",dlg);
+        dlg.Permanent.IsChecked=true;dlg.Permanent.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Check(!dlg.Accept.IsEnabled,"Permanent mode requires typed confirmation");
+        dlg.Close();window.Close();
+    }
+    static IEnumerable<CheckBox> GetChecks(DependencyObject o)
+    {
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(o);i++)
+        {
+            var c=VisualTreeHelper.GetChild(o,i);
+            if(c is CheckBox b)yield return b;
+            foreach(var child in GetChecks(c))yield return child;
+        }
+    }
+
     static void UI()
     {
         var app = new App();
@@ -260,11 +381,18 @@ class Checks
         List<Volume> Demo() => all.Take(volumeCount).ToList();
         window = new MainWindow(db, Demo) { WindowStartupLocation=WindowStartupLocation.Manual, Left=-4200, Top=0, ShowInTaskbar=false };
         window.Show();
-        Check(window.Title=="Diskly","Window title only contains the product name");
         Wait(() => Find<Grid>("Empty").Visibility == Visibility.Collapsed && Find<DockPanel>("ResultsView").IsVisible);
         Screenshot("overview");
         Check(Find<ListBox>("Rows").Items.Count == 6,"WPF overview results");
         var table = Find<ListBox>("Rows");
+        void ToggleTop(bool on) {
+            table.UpdateLayout();
+            var select=GetChecks(table).First(b=>b.IsVisible);
+            select.IsChecked=on;select.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Wait(()=>Find<Button>("QuickChoice").IsVisible==on && Find<DockPanel>("ResultsView").IsVisible);
+        }
+        ToggleTop(true); ToggleTop(false);
+        Check(true,"Overview file check and uncheck");
         var trash = TrashButtons(table).First(b => b.IsVisible);
         bool confirmedPath = false;
         var entry = (Entry)trash.DataContext;
@@ -314,6 +442,8 @@ class Checks
         Wait(() => Find<DockPanel>("ResultsView").IsVisible);
         Check(Find<ListBox>("Rows").Items.Count == 6,"Folder toggle");
         window.UpdateLayout();
+        ToggleTop(true); ToggleTop(false);
+        Check(true,"Overview folder check and uncheck");
         Check(!TrashButtons(table).Any(b => b.IsVisible),"Folder rows do not offer recycling");
         Find<RadioButton>("FileView").IsChecked = true;
         Find<RadioButton>("Log").IsChecked = true;
@@ -424,6 +554,7 @@ class Checks
         Find<ListBox>("Groups").SelectedIndex = 1;
         Screenshot("review");
         window.Close();
+        CleanUI(Demo);
         app.Shutdown();
     }
 
@@ -454,6 +585,7 @@ class Checks
             root = Path.Combine(work,"scope");
             if (!Directory.Exists(Path.Combine(root,"junction")) || Directory.GetFiles(root).Length > 0) return 2;
             Core();
+            CleanupTests();
             UI();
             Console.WriteLine(work);
             return 0;

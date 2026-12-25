@@ -1,0 +1,26 @@
+<Window x:Class="Diskly.BatchDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Diskly · Проверка выбора" Width="700" Height="532" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource Ink}" FontSize="14" FontFamily="Segoe UI">
+ <Border Background="{DynamicResource Surface}" CornerRadius="16" BorderBrush="{DynamicResource Neutral}" BorderThickness="1" Padding="22">
+  <DockPanel>
+   <StackPanel DockPanel.Dock="Top">
+    <TextBlock Text="Проверьте выбранные файлы" FontSize="22" FontWeight="SemiBold"/>
+    <TextBlock x:Name="Stats" Margin="0,8,0,4" TextWrapping="Wrap"/>
+    <TextBlock x:Name="Estimate" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+   </StackPanel>
+   <StackPanel DockPanel.Dock="Bottom">
+    <CheckBox x:Name="Permanent" Margin="0,14,0,9" Foreground="{DynamicResource Increase}" Content="Удалить навсегда без Корзины" Click="ChangeMode"/>
+    <TextBlock x:Name="Message" TextWrapping="Wrap" MinHeight="44"/>
+    <DockPanel Margin="0,10,0,0">
+     <Button x:Name="Accept" DockPanel.Dock="Right" Content="В Корзину" Style="{StaticResource Primary}" Click="Confirm"/>
+     <Button DockPanel.Dock="Right" IsCancel="True" Content="Отмена" x:Name="Reject" Margin="0,0,10,0"/>
+     <TextBox x:Name="Word" TextChanged="Typed" Foreground="{DynamicResource Ink}" Background="{DynamicResource Base}" CaretBrush="{DynamicResource Ink}" BorderBrush="{DynamicResource Edge}" Margin="0,0,14,0" Padding="8" Visibility="Collapsed" VerticalContentAlignment="Center"/>
+    </DockPanel>
+   </StackPanel>
+   <ListBox x:Name="Plan" Background="{DynamicResource Base}" VirtualizingPanel.VirtualizationMode="Recycling">
+    <ListBox.ItemTemplate><DataTemplate>
+     <StackPanel><TextBlock Text="{Binding FullPath}" TextWrapping="Wrap"/><TextBlock Text="{Binding Note}" Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+    </DataTemplate></ListBox.ItemTemplate>
+   </ListBox>
+  </DockPanel>
+ </Border>
+</Window>

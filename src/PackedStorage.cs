@@ -22,7 +22,7 @@ public sealed partial class Storage
         }
     }
 
-    readonly record struct Item(string Path, long Bytes, int Modified);
+    readonly record struct Item(string Path, long Bytes, int Modified, long Created = 0, long Written = 0);
     public long DatabaseBytes => new FileInfo(Path.Combine(data,"history.sqlite3")).Length;
 
     static int PathOrder(string a, string b)
@@ -39,7 +39,7 @@ public sealed partial class Storage
         bool pending, CancellationToken token)
     {
         using var cmd = Command(db,pending
-            ? "SELECT path,bytes,modified FROM scratch.pending WHERE folder=$dir ORDER BY path"
+            ? "SELECT path,bytes,modified,created,written FROM scratch.pending WHERE folder=$dir ORDER BY path"
             : "SELECT path,bytes,0 FROM items WHERE scan=$id AND folder=$dir ORDER BY path",tx);
         if (!pending) cmd.Parameters.AddWithValue("$id",id);
         cmd.Parameters.AddWithValue("$dir",dirs ? 1 : 0);
@@ -47,7 +47,7 @@ public sealed partial class Storage
         while (reader.Read())
         {
             token.ThrowIfCancellationRequested();
-            yield return new(reader.GetString(0),reader.GetInt64(1),reader.GetInt32(2));
+            yield return new(reader.GetString(0),reader.GetInt64(1),reader.GetInt32(2), pending ? reader.GetInt64(3) : 0, pending ? reader.GetInt64(4) : 0);
         }
     }
 
@@ -77,7 +77,14 @@ public sealed partial class Storage
                     var item = rows.Current;
                     writer.Write(item.Path);
                     writer.Write7BitEncodedInt64(item.Bytes);
-                    writer.Write7BitEncodedInt(item.Modified);
+                    // Nonnegative days are 0.3 records. -1 introduces precise NTFS timestamps.
+                    if (item.Created == 0) writer.Write7BitEncodedInt(item.Modified);
+                    else
+                    {
+                        writer.Write7BitEncodedInt(-1);
+                        writer.Write(item.Created);
+                        writer.Write7BitEncodedInt64(item.Written ^ item.Created);
+                    }
                     last.Value = item.Path;
                     chars += item.Path.Length + 12;
                     if (chars >= 384 * 1024) break;
@@ -113,7 +120,12 @@ public sealed partial class Storage
                 if (path.Length == 0) break;
                 long bytes = reader.Read7BitEncodedInt64();
                 int day = reader.Read7BitEncodedInt();
-                yield return new(path,bytes,day);
+                if (day == -1)
+                {
+                    long created = reader.ReadInt64(), written = reader.Read7BitEncodedInt64() ^ created;
+                    yield return new(path, bytes, (int)(written / TimeSpan.TicksPerDay), created, written);
+                }
+                else yield return new(path,bytes,day);
             }
             if (stream.ReadByte() != -1) throw new InvalidDataException("Неверная длина блока снимка.");
         }
@@ -150,6 +162,7 @@ public sealed partial class Storage
         clean.Parameters.AddWithValue("$id",scan.Id);
         clean.ExecuteNonQuery();
         tx.Commit();
+        File.Delete(ChoicePath(scan));
     }
 
     public void Optimize(IProgress<string> progress, CancellationToken token)

@@ -38,10 +38,13 @@ public partial class MainWindow
         try
         {
             var target = RecycleTarget.Inspect(selected,path,bytes);
+            store.EnsureUnprotected(target.FullPath);
             var prompt = new ConfirmRecycle(target) {Owner=this};
             if (prompt.ShowDialog() != true || closing) return;
+            store.EnsureUnprotected(target.FullPath);
             RecycleBin.Send(target,new WindowInteropHelper(this).Handle);
             if (button.DataContext is SnapshotRow row) row.MarkRecycled();
+            ForgetPath(path);
             MessageBox.Show(this,$"Файл «{Path.GetFileName(path)}» отправлен в Корзину.\nДля обновления списка повторите сканирование.",
                 "Diskly",MessageBoxButton.OK,MessageBoxImage.Information);
         }
