@@ -82,6 +82,31 @@ internal static class Inspection
             g.Note="Содержимое совпадает по SHA-256. "+(g.Latest==1?"Для выбора последней копии нужен новый снимок.":
                "Сверху последняя добавленная копия. Проверьте, где она нужна.");
         }
+        // A product with several releases is a read-only comparison, never a set of duplicates.
+        var products=new Dictionary<string,FileGroup>(StringComparer.OrdinalIgnoreCase);
+        foreach(var file in files)
+        {
+            token.ThrowIfCancellationRequested();
+            if(file.Bytes<minimum||!file.Relative.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))continue;
+            var path=file.Full(snap);
+            if(!path.Contains(@"\Downloads\",StringComparison.OrdinalIgnoreCase)&&!path.Contains(@"\Загрузки\",StringComparison.OrdinalIgnoreCase))continue;
+            try
+            {
+                var target=file.Inspect(snap);
+                if((File.GetAttributes(path)&FileAttributes.Offline)!=0)continue;
+                var meta=FileVersionInfo.GetVersionInfo(path);
+                target.Recheck();
+                string? product=meta.ProductName?.Trim(),version=meta.ProductVersion?.Trim();
+                if(string.IsNullOrEmpty(product)||string.IsNullOrEmpty(version))continue;
+                string key=meta.CompanyName+"\n"+product;
+                if(!products.TryGetValue(key,out var productGroup))
+                    products[key]=productGroup=new(product,"Разные версии по свойствам EXE в загрузках. Только просмотр. Это не группа одинаковых файлов.","Версии"){Versions=[]};
+                productGroup.Add(file);
+                productGroup.Versions![file.Relative]=version;
+            }
+            catch(Exception e) when(Storage.AccessError(e)||e is ArgumentException or System.ComponentModel.Win32Exception or BadImageFormatException){}
+        }
+        results.AddRange(products.Values.Where(p=>p.Versions!.Values.Distinct().Skip(1).Any()));
         return (results,skipped);
     }
 }

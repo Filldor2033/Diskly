@@ -6,6 +6,7 @@ internal sealed record DiskFile(string Relative,long Bytes,int Modified,long Cre
 {
     internal string Full(Snapshot snap) => Path.Combine(snap.Root,Relative);
     public string Name => Path.GetFileName(Relative);
+    public string ModifiedLabel=>Written>0?$"Изменён {new DateTime(Written,DateTimeKind.Utc).ToLocalTime():dd.MM.yyyy HH:mm}":Modified>0?$"Изменён {new DateTime(Modified*TimeSpan.TicksPerDay):dd.MM.yyyy}":"Изменение неизвестно";
     public string Size => Display.Size(Bytes);
     internal RecycleTarget Inspect(Snapshot snap)
     {
@@ -102,6 +103,7 @@ internal sealed class FileGroup(string label,string note,string tag,string? fold
     public List<DiskFile> Files {get;}=[];
     public long Bytes {get;private set;}
     public string Size => Display.Size(Bytes);
+    public Dictionary<string,string>? Versions {get;init;}
     public string Info => $"{Display.Count(Files.Count)} шт.   ·   {Tag}";
     public long Latest {get;set;}
     public void Add(DiskFile f) { Files.Add(f);Bytes+=f.Bytes; }

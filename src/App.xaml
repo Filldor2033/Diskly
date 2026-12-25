@@ -89,7 +89,7 @@
   </Style>
   <Style x:Key="Nav" TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-    <Border Padding="10,0" Background="Transparent">
+    <Border Padding="7,0" Background="Transparent">
      <Grid>
       <ContentPresenter VerticalAlignment="Center"/>
       <Border x:Name="Underline" VerticalAlignment="Bottom" Background="{DynamicResource Blue}" Height="3" CornerRadius="2,2,0,0" Visibility="Hidden"/>

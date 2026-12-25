@@ -5,13 +5,13 @@ using System.Windows.Threading;
 
 namespace Diskly;
 
-internal class ChoiceLine(DiskFile file,string path,bool marked,string? blocked)
+internal class ChoiceLine(DiskFile file,string scope,bool marked,string? blocked,string? version)
 {
     public DiskFile File => file;
-    public string Path => path;
+    public string Path => System.IO.Path.Combine(scope,file.Relative)+"\n"+file.ModifiedLabel;
     public bool Marked {get;set;}=marked;
     public bool Enabled => blocked==null;
-    public string Description => (blocked??file.DateLabel)+"   ·   "+file.Relative;
+    public string Description => (version??blocked??file.DateLabel)+"   ·   "+file.Relative;
 }
 
 public partial class MainWindow
@@ -329,13 +329,13 @@ public partial class MainWindow
         var q=SearchTerm;
         bool all=group.Label.Contains(q,StringComparison.OrdinalIgnoreCase);
         shown=group.Files.Where(f=>all||f.Relative.Contains(q,StringComparison.OrdinalIgnoreCase))
-            .Select(f=>new ChoiceLine(f,f.Full(selected!),picked.ContainsKey(f.Relative),Blocked(f))).ToList();
+            .Select(f=>new ChoiceLine(f,root,picked.ContainsKey(f.Relative),group.Versions!=null?"Сравнение версий":Blocked(f),group.Versions?.GetValueOrDefault(f.Relative))).ToList();
         RefreshGroupCount();
         string? scope=group.Folder;
         IntoFolder.Visibility=Show(!string.IsNullOrEmpty(scope)&&scope+"\\"!=prefix);
         ProtectButton.Visibility=Show(!string.IsNullOrEmpty(scope));
         ProtectButton.Content=scope!=null&&guards.Contains(Path.Combine(root,scope))?"Снять защиту":"Защитить";
-        LeaveNewest.Visibility=Show(Tool==3&&group.Latest==0&&all);
+        LeaveOldest.Visibility=LeaveNewest.Visibility=Show(Tool==3&&group.Versions==null&&group.Latest==0&&all);
         GroupTitle.Text=group.Label+"    ·    "+group.Size;
         GroupTitle.ToolTip=group.Label;
         GroupNote.Text=group.Note;
@@ -372,7 +372,8 @@ public partial class MainWindow
     void ClearMarks(object sender,RoutedEventArgs e){picked.Clear();ChangedMarks();}
     void ChooseCopies(object sender,RoutedEventArgs e)
     {
-        for(int i=0;i<shown.Count;i++)if(shown[i].Enabled)SetMark(shown[i].File.Relative,shown[i].File.Bytes,i!=0);
+        int keep=sender==LeaveOldest?shown.Count-1:0;
+        for(int i=0;i<shown.Count;i++)if(shown[i].Enabled)SetMark(shown[i].File.Relative,shown[i].File.Bytes,i!=keep);
         ChangedMarks();
     }
     void ProtectFolder(object sender,RoutedEventArgs e)

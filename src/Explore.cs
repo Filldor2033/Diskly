@@ -45,7 +45,8 @@ public partial class MainWindow
 
     void StudyChanged(object sender,SelectionChangedEventArgs e)
     {
-        if (ready && Cleaning && !configuring && StudySnapshot.SelectedIndex >= 0) ChangeCleanSnapshot();
+        if (ready && Pulse.IsChecked==true && !configuring && StudySnapshot.SelectedIndex>=0) PickPulse();
+        else if (ready && Cleaning && !configuring && StudySnapshot.SelectedIndex >= 0) ChangeCleanSnapshot();
         else if (ready && Studying && !configuring && StudySnapshot.SelectedIndex >= 0) SelectStudy();
     }
 
@@ -253,10 +254,18 @@ public partial class MainWindow
         if (ChartDrive.SelectedItem is not string drive || Chart.ActualWidth < 220) return;
         var points = history.Where(s => s.Free.HasValue && string.Equals(Path.GetPathRoot(s.Root),drive,StringComparison.OrdinalIgnoreCase))
             .OrderBy(x => x.UtcTicks).ToList();
+        DrawTrend(Chart,ChartNote,points);
+    }
+
+    void DrawTrend(Canvas Chart, TextBlock ChartNote, List<Snapshot> points)
+    {
+        Chart.Children.Clear();
+        if(Chart.ActualWidth<220)return;
         if (points.Count == 0) { ChartNote.Text = "Нет измерений."; return; }
         long low = points.Min(s => s.Free!.Value), high = points.Max(s => s.Free!.Value);
         long first = points[0].UtcTicks,last = points[^1].UtcTicks;
-        const double left = 95, top = 14, height = 81;
+        const double left = 95, top = 14;
+        double height=Chart==PulseChart?Math.Max(42,Chart.ActualHeight-54):81;
         double width = Chart.ActualWidth - left - 12;
         void Label(string text,double x,double y)
         {
@@ -286,14 +295,16 @@ public partial class MainWindow
             var dot = new Ellipse { Width=11,Height=11,StrokeThickness=2.5,Cursor=System.Windows.Input.Cursors.Hand,
                 ToolTip=$"{point.Moment}\nСвободно {Display.Size(point.Free!.Value)}\n{point.Root}" };
             dot.SetResourceReference(Shape.FillProperty,"Surface");
-            dot.MouseLeftButtonUp += (_,_) => { HistoryList.SelectedItem = point; HistoryList.ScrollIntoView(point); };
+            dot.MouseLeftButtonUp += (_,_) => { if(Chart==PulseChart) Log.IsChecked=true; HistoryList.SelectedItem = point; HistoryList.ScrollIntoView(point); };
             Canvas.SetLeft(dot,x-5.5); Canvas.SetTop(dot,y-5.5);
             AddShape(dot,"Blue");
         }
-        Label(points[0].Moment,left-9,108);
-        if (points.Count > 1) Label(points[^1].Moment,Chart.ActualWidth-145,108);
+        Label(points[0].Moment,left-9,height+27);
+        if (points.Count > 1) Label(points[^1].Moment,Chart.ActualWidth-145,height+27);
         ChartNote.Text = points.Count == 1 ? "Первое измерение. Следующий снимок на этом диске покажет динамику."
             : $"Измерений: {points.Count}    ·    Изменение свободного места: {Display.Delta(points[^1].Free!.Value-points[0].Free!.Value)}    ·    Нажмите точку, чтобы найти снимок.";
+        if(Chart==PulseChart&&points.Count>1)
+            ChartNote.Text=$"Измерений: {points.Count}    ·    Свободное место за период   {Display.Delta(points[^1].Free!.Value-points[0].Free!.Value)}";
     }
 
     async void RemoveSnapshot(object sender,RoutedEventArgs e)
@@ -307,6 +318,7 @@ public partial class MainWindow
     async void CompactHistory(object sender,RoutedEventArgs e) => await Maintain(null);
     async Task Maintain(Snapshot? remove)
     {
+        if(watchScan!=null){MessageBox.Show(this,"Дождитесь окончания мониторинга или остановите его.","Diskly");return;}
         active?.Cancel();
         using var cts = active = new CancellationTokenSource();
         maintaining = true;

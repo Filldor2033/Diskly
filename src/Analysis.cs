@@ -141,6 +141,7 @@ public sealed partial class Results
     public void Track(string root,Entry entry)
     {
         var key = FileRules.Category(Path.Combine(root,entry.Relative));
+        AttributeChange(Path.Combine(root,entry.Relative),entry.Difference);
         deltas[key] = deltas.GetValueOrDefault(key) + entry.Difference;
         if (entry.Difference > 0) added += entry.Difference;
         else freed -= entry.Difference;

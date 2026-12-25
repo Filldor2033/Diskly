@@ -44,6 +44,7 @@ public partial class MainWindow
             store.EnsureUnprotected(target.FullPath);
             RecycleBin.Send(target,new WindowInteropHelper(this).Handle);
             if (button.DataContext is SnapshotRow row) row.MarkRecycled();
+            store.LogCleanup(selected.Root,false,1,bytes,0);
             ForgetPath(path);
             MessageBox.Show(this,$"Файл «{Path.GetFileName(path)}» отправлен в Корзину.\nДля обновления списка повторите сканирование.",
                 "Diskly",MessageBoxButton.OK,MessageBoxImage.Information);

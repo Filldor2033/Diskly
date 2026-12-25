@@ -89,10 +89,10 @@
  <DockPanel>
   <Border DockPanel.Dock="Top" x:Name="TopBar" CornerRadius="17,17,0,0" Background="{DynamicResource Header}" BorderBrush="{DynamicResource Edge}" BorderThickness="0,0,0,1" Padding="25,0,11,0" Height="65">
    <DockPanel>
-    <StackPanel Orientation="Horizontal" Margin="0,0,19,0">
+    <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
      <Image Source="{StaticResource Logo}" Width="36" Height="36"/>
      <TextBlock Text="Diskly" FontSize="23" FontWeight="Bold" Margin="9,0,0,2"/>
-     <TextBlock Text="0.4" Margin="6,4,0,0" Style="{StaticResource Hint}" FontSize="12"/>
+     <TextBlock Text="0.5" Margin="6,4,0,0" Style="{StaticResource Hint}" FontSize="12"/>
     </StackPanel>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
      <Button x:Name="Theme" Style="{StaticResource Caption}" Click="ThemeClick"><Viewbox Width="20" Height="20" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iSun}" x:Name="ThemeIcon"/></Viewbox></Button>
@@ -106,13 +106,16 @@
       <Viewbox Width="19" Height="19" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iClose}" /></Viewbox>
      </Button>
     </StackPanel>
-    <StackPanel x:Name="Navigation" Orientation="Horizontal" HorizontalAlignment="Left" WindowChrome.IsHitTestVisibleInChrome="True">
+    <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
+    <StackPanel Height="64" x:Name="Navigation" Orientation="Horizontal" HorizontalAlignment="Left" WindowChrome.IsHitTestVisibleInChrome="True">
      <RadioButton x:Name="Home" Style="{StaticResource Nav}" IsChecked="True" Checked="Navigate"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iOverview}" /></Viewbox><TextBlock Text="Обзор"/></StackPanel></RadioButton>
      <RadioButton x:Name="Study" Style="{StaticResource Nav}" Checked="Navigate"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iAnalysis}" /></Viewbox><TextBlock Text="Анализ"/></StackPanel></RadioButton>
      <RadioButton x:Name="Log" Style="{StaticResource Nav}" Checked="Navigate"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iHistory}" /></Viewbox><TextBlock Text="История"/></StackPanel></RadioButton>
      <RadioButton x:Name="Compare" Style="{StaticResource Nav}" Checked="Navigate"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iCompare}" /></Viewbox><TextBlock Text="Сравнение"/></StackPanel></RadioButton>
+     <RadioButton x:Name="Pulse" Style="{StaticResource Nav}" Checked="Navigate"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,7,0"><Path Style="{StaticResource Icon}" Data="M2,12 H6 L9,3 L14,21 L17,12 H22"/></Viewbox><TextBlock Text="Мониторинг"/></StackPanel></RadioButton>
      <RadioButton x:Name="Clean" Style="{StaticResource Nav}" Checked="Navigate"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iClean}"/></Viewbox><TextBlock Text="Очистка"/></StackPanel></RadioButton>
     </StackPanel>
+    </Viewbox>
    </DockPanel>
   </Border>
   <Grid Margin="28,20,28,24">
@@ -364,6 +367,123 @@
        <TextBlock x:Name="NoRows" Style="{StaticResource Hint}" HorizontalAlignment="Center"/>
       </Grid>
      </DockPanel>
+     <Grid x:Name="PulsePanel" Visibility="Collapsed" Margin="18,14">
+      <Grid.Resources>
+       <Style x:Key="Field" TargetType="TextBox">
+        <Setter Property="Background" Value="{DynamicResource Base}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="CaretBrush" Value="{DynamicResource Blue}"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Padding" Value="8,4"/><Setter Property="BorderBrush" Value="{DynamicResource Edge}"/><Setter Property="Width" Value="68"/>
+       </Style>
+      </Grid.Resources>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <DockPanel Margin="0,0,0,14">
+       <ComboBox x:Name="Horizon" DockPanel.Dock="Right" Width="140" SelectedIndex="1" SelectionChanged="RangeChanged">
+        <ComboBoxItem>Неделя</ComboBoxItem><ComboBoxItem>Месяц</ComboBoxItem><ComboBoxItem>Год</ComboBoxItem>
+       </ComboBox>
+       <StackPanel Orientation="Horizontal">
+        <RadioButton x:Name="FlowTab" GroupName="PulseTabs" Checked="PulseTabChanged" IsChecked="True" Content="Динамика" Padding="15,9"/>
+        <RadioButton x:Name="LibraryTab" GroupName="PulseTabs" Checked="PulseTabChanged" Content="Игровая библиотека" Padding="15,9"/>
+        <RadioButton x:Name="JournalTab" GroupName="PulseTabs" Checked="PulseTabChanged" Content="Журнал очистки" Padding="15,9"/>
+       </StackPanel>
+      </DockPanel>
+      <Grid Grid.Row="1" x:Name="Flow">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+       <Grid Margin="0,0,19,0">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="108" MaxHeight="310"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <DockPanel>
+         <TextBlock x:Name="NowFree" Style="{StaticResource Section}"/>
+        </DockPanel>
+        <Canvas x:Name="PulseChart" SizeChanged="ChartSize" Grid.Row="1"/>
+        <TextBlock x:Name="PulseNote" Grid.Row="2" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+        <Border Grid.Row="3" Background="{DynamicResource Base}" CornerRadius="12" Margin="0,13,0,0" Padding="14,8" MaxHeight="115" VerticalAlignment="Top">
+         <StackPanel VerticalAlignment="Center">
+          <UniformGrid Columns="2">
+           <StackPanel><TextBlock Text="Расход в сутки" Style="{StaticResource Hint}"/><TextBlock x:Name="Daily" Style="{StaticResource Section}"/></StackPanel>
+           <StackPanel><TextBlock Text="До заполнения" Style="{StaticResource Hint}"/><TextBlock x:Name="Forecast" Style="{StaticResource Section}"/></StackPanel>
+          </UniformGrid>
+          <TextBlock x:Name="PredictNote" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+         </StackPanel>
+        </Border>
+       </Grid>
+       <Border Grid.Column="1" BorderBrush="{DynamicResource Edge}" BorderThickness="1,0,0,0" Padding="18,0,0,0">
+        <DockPanel>
+         <TextBlock DockPanel.Dock="Top" Text="Что изменилось" Style="{StaticResource Section}"/>
+         <TextBlock DockPanel.Dock="Top" x:Name="Compared" Style="{StaticResource Hint}" Margin="0,4,0,10" TextWrapping="Wrap"/>
+         <Button DockPanel.Dock="Bottom" x:Name="GoCompare" Content="Показать файлы  →" Click="PulseDetails" Style="{StaticResource Link}" HorizontalAlignment="Left"/>
+         <ListBox x:Name="SourcesList">
+          <ListBox.ItemTemplate><DataTemplate>
+           <Grid Margin="0,7"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
+            <StackPanel><TextBlock Text="{Binding App}" TextTrimming="CharacterEllipsis" ToolTip="{Binding App}"/><local:SpaceBar Usage="{Binding Share}" Height="4" Margin="0,6,0,0"/></StackPanel>
+            <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{Binding Delta}" FontWeight="SemiBold">
+             <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Increase}"/><Style.Triggers><DataTrigger Binding="{Binding Growth}" Value="False"><Setter Property="Foreground" Value="{DynamicResource Decrease}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+            </TextBlock>
+           </Grid>
+          </DataTemplate></ListBox.ItemTemplate>
+         </ListBox>
+        </DockPanel>
+       </Border>
+      </Grid>
+      <Grid x:Name="LibraryPanel" Grid.Row="1" Visibility="Collapsed">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="1.8*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+       <DockPanel Margin="0,0,16,0">
+        <TextBlock x:Name="GameSummary" DockPanel.Dock="Top" Style="{StaticResource Section}" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="LibraryHint" DockPanel.Dock="Top" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,5,0,8"/>
+        <ListBox x:Name="Games"><ListBox.ItemTemplate><DataTemplate>
+         <DockPanel Margin="0,6" ToolTip="{Binding Directory}">
+          <TextBlock DockPanel.Dock="Right" Text="{Binding Size}" FontWeight="SemiBold" Margin="8,0,0,0"/>
+          <StackPanel><TextBlock Text="{Binding Game}" TextTrimming="CharacterEllipsis"/>
+           <TextBlock Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis"><Run Text="{Binding Platform,Mode=OneWay}"/>   ·   <Run Text="{Binding Kind,Mode=OneWay}"/>   ·   Запуск <Run Text="{Binding Last,Mode=OneWay}"/></TextBlock>
+          </StackPanel>
+         </DockPanel>
+        </DataTemplate></ListBox.ItemTemplate></ListBox>
+       </DockPanel>
+       <Border Grid.Column="1" Background="{DynamicResource Base}" CornerRadius="12" Padding="14">
+        <DockPanel>
+         <TextBlock DockPanel.Dock="Top" Style="{StaticResource Section}" Text="Куда установить"/>
+         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,12,0,8">
+          <TextBlock Text="Игра, ГБ" Style="{StaticResource Hint}"/><TextBox Style="{StaticResource Field}" x:Name="GameSize" Margin="6,0,12,0" Text="100" TextChanged="ResizeGame"/>
+          <TextBlock Text="Запас, ГБ" Style="{StaticResource Hint}"/><TextBox Style="{StaticResource Field}" x:Name="Reserve" Margin="6,0,0,0" Text="20" TextChanged="ResizeGame"/>
+         </StackPanel>
+         <TextBlock DockPanel.Dock="Top" x:Name="Best" Foreground="{DynamicResource Decrease}" TextWrapping="Wrap" Margin="0,3,0,8"/>
+         <ListBox x:Name="Options"><ListBox.ItemTemplate><DataTemplate>
+          <StackPanel Margin="0,5"><DockPanel>
+           <TextBlock DockPanel.Dock="Right" Text="{Binding Medium}" Foreground="{DynamicResource Blue}"/>
+           <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"><Run Text="{Binding Free,Mode=OneWay}"/>  ·  <Run Text="{Binding Result,Mode=OneWay}"/></TextBlock></StackPanel>
+         </DataTemplate></ListBox.ItemTemplate></ListBox>
+        </DockPanel>
+       </Border>
+      </Grid>
+      <DockPanel x:Name="Journal" Grid.Row="1" Visibility="Collapsed">
+       <TextBlock x:Name="CleanStats" Style="{StaticResource Section}" DockPanel.Dock="Top"/>
+       <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Margin="0,8,0,16" Text="Только операции Diskly с версии 0.5. Оценка исключает Корзину, жёсткие ссылки и неизвестные размеры." TextWrapping="Wrap"/>
+       <UniformGrid DockPanel.Dock="Top" Columns="5" Margin="12,4">
+        <TextBlock Style="{StaticResource Hint}" Text="Дата"/><TextBlock Style="{StaticResource Hint}" Text="Действие"/><TextBlock Style="{StaticResource Hint}" Text="Файлов"/><TextBlock Style="{StaticResource Hint}" Text="Размер"/><TextBlock Style="{StaticResource Hint}" Text="Освобождено"/>
+       </UniformGrid>
+       <ListBox x:Name="LedgerList"><ListBox.ItemTemplate><DataTemplate>
+        <UniformGrid Columns="5" Margin="0,9">
+         <TextBlock Text="{Binding When}"/><TextBlock Text="{Binding Method}"/><TextBlock Text="{Binding Count}"/><TextBlock Text="{Binding Size}"/><TextBlock Text="{Binding Recovered}"/>
+        </UniformGrid>
+       </DataTemplate></ListBox.ItemTemplate></ListBox>
+      </DockPanel>
+      <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Edge}" Margin="0,12,0,0" Padding="0,12,0,0">
+       <StackPanel>
+        <DockPanel>
+         <Button x:Name="ToggleWatch" DockPanel.Dock="Right" Content="Начать мониторинг" Style="{StaticResource Primary}" Click="WatchClick" Padding="15,8"/>
+         <Button x:Name="ToTray" DockPanel.Dock="Right" Content="В трей" Style="{StaticResource Link}" Click="HideToTray" Margin="0,0,8,0"/>
+         <StackPanel x:Name="WatchSettings" Orientation="Horizontal">
+          <TextBlock Text="Снимок" Margin="0,0,10,0"/>
+          <ComboBox x:Name="Frequency" SelectedIndex="2" Width="142">
+           <ComboBoxItem>Раз в 15 минут</ComboBoxItem><ComboBoxItem>Каждый час</ComboBoxItem><ComboBoxItem>Раз в 6 часов</ComboBoxItem><ComboBoxItem>Раз в сутки</ComboBoxItem>
+          </ComboBox>
+          <TextBlock Text="Предупредить при остатке" Margin="18,0,8,0"/>
+          <TextBox x:Name="LimitGB" Text="30" Style="{StaticResource Field}"/><TextBlock Text="ГБ" Margin="6,0"/>
+         </StackPanel>
+        </DockPanel>
+        <TextBlock x:Name="WatchInfo" Margin="0,7,0,0" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+       </StackPanel>
+      </Border>
+     </Grid>
      <Grid x:Name="CleanupPanel" Visibility="Collapsed" Margin="16,12,16,14">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <DockPanel>
@@ -415,6 +535,7 @@
           <DockPanel x:Name="Tools" Margin="2,2,2,6">
            <Button DockPanel.Dock="Right" x:Name="IntoFolder" Content="Внутрь →" Style="{StaticResource Link}" Click="EnterGroup"/>
            <Button DockPanel.Dock="Right" x:Name="ProtectButton" Content="Защитить" Click="ProtectFolder" Padding="10,5"/>
+           <Button DockPanel.Dock="Right" x:Name="LeaveOldest" Content="Оставить первую" Click="ChooseCopies" Margin="6,0,0,0" Padding="9,5"/>
            <Button DockPanel.Dock="Right" x:Name="LeaveNewest" Content="Оставить свежую" Click="ChooseCopies" Padding="10,5"/>
            <CheckBox x:Name="AllShown" VerticalAlignment="Center" Foreground="{DynamicResource Ink}" Click="ToggleShown" Content="Все в списке"/>
           </DockPanel>

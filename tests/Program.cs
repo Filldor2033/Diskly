@@ -310,11 +310,119 @@ class Checks
         lab.Scan(dir,progress,default);
     }
 
+    static void WatchUI()
+    {
+        root=Path.Combine(work,"gaming");
+        var generated=new HashSet<string>();
+        void Fixture(string name,int size)
+        {
+            string path=Path.Combine(root,name);
+            if(!generated.Contains(path)&&File.Exists(path))throw new IOException("Unexpected existing fixture");
+            generated.Add(path);
+            Sample(name,size);
+        }
+        try { WatchScenarios(Fixture); }
+        finally
+        {
+            foreach(var path in generated)File.Delete(path);
+        }
+        Check(!generated.Any(File.Exists),"Temporary game files removed");
+    }
+
+    static void WatchScenarios(Action<string,int> fixture)
+    {
+        // Only relative sizes matter here. Simulated drive capacities still use GiB.
+        const int KB=1024;
+        const long GB=1024L*MB;
+        var data=Path.Combine(work,"watch-data");
+        var monitor=new Storage(data);
+        monitor.History();
+        fixture(@"Steam\steamapps\common\Orbital\engine.pak",120*KB);
+        fixture(@"Steam\steamapps\common\Orbital\Mods\a.bin",24*KB);
+        fixture(@"Steam\steamapps\workshop\content\421\asset.pak",42*KB);
+        fixture(@"Steam\steamapps\shadercache\110\shader",8*KB);
+        var acf=Path.Combine(root,@"Steam\steamapps\appmanifest_421.acf");
+        File.WriteAllText(acf,"\"appid\" \"421\" \"installdir\" \"Orbital\" \"LastPlayed\" \"1704067200\"");
+        fixture(@"Epic Games\Speedway\map.bin",79*KB);
+        fixture(@"XboxGames\Skylines\game.dat",88*KB);
+        fixture(@"Titles\Overdrive\.build.info",400);
+        fixture(@"Titles\Overdrive\data.pak",61*KB);
+        fixture(@"Adobe\cache.bin",260*KB);
+        for(int i=0;i<6;i++)monitor.Scan(root,new Capture(_=>{}),default);
+        fixture(@"NVIDIA\DXCache\game.bin",110*KB);
+        fixture(@"Google\Chrome\data.bin",41*KB);
+        fixture(@"Telegram Desktop\tdata\cache",95*KB);
+        fixture(@"Adobe\cache.bin",192*KB);
+        fixture(@"Steam\steamapps\common\Orbital\extra.pak",51*KB);
+        monitor.Scan(root,new Capture(_=>{}),default);
+        using(var sql=new SqliteConnection("Data Source="+Path.Combine(data,"history.sqlite3")+";Pooling=False"))
+        {
+            sql.Open();
+            using var cmd=sql.CreateCommand();
+            cmd.CommandText="UPDATE scans SET stamp=(SELECT MAX(stamp) FROM scans)-(7-id)*"+TimeSpan.TicksPerDay+", free=(155-id*5)*"+GB;
+            cmd.ExecuteNonQuery();
+        }
+        var snapshots=monitor.History();
+        var latest=snapshots[0];
+        var trend=SpaceTrend.Estimate(snapshots.AsEnumerable().Reverse().ToList());
+        Check(trend.Days==24 && trend.Daily==5*GB && SpaceTrend.Estimate([latest]).Days==null,"Forecast and insufficient history");
+        var games=monitor.Library(latest,default);
+        Check(games.Any(x=>x.Kind=="Мастерская"&&x.Game=="Orbital"&&x.Last!="—")&&games.Any(x=>x.Kind.Contains("остаток"))&&
+            games.Any(x=>x.Platform=="Battle.net"&&x.Game=="Overdrive")&&games.Any(x=>x.Kind=="Моды")&&games.Any(x=>x.Platform=="Xbox")&&games.Any(x=>x.Platform=="Epic Games"),"Four libraries, manifest, orphan hint and mods");
+        Check(games.Where(x=>x.Game=="Orbital").Sum(x=>x.Bytes)==237*KB,"No double counting");
+        var drive=Path.GetPathRoot(root)!;
+        List<Volume> Demo()=>[new(drive,"Проекты",500*GB,120*GB),new(@"C:\","Система",512*GB,40*GB),new(@"S:\","Архив",1800*GB,630*GB)];
+        monitor.LogCleanup(root,true,2,12*MB,10*MB);
+        monitor.LogCleanup(root,false,3,7*MB,0);
+        List<string> alerts=[];
+        window=new MainWindow(monitor,Demo){WindowStartupLocation=WindowStartupLocation.Manual,Left=-4300,Top=0,ShowInTaskbar=false,
+            DiskKind=x=>x==@"S:\"?"HDD":"SSD",Notify=(t,m)=>alerts.Add(t)};
+        window.Show();
+        Check(window.Title=="Diskly","Window title only contains the product name");
+        Wait(()=>Find<DockPanel>("ResultsView").IsVisible);
+        Find<RadioButton>("Pulse").IsChecked=true;
+        Wait(()=>Find<ListBox>("SourcesList").Items.Count>=5);
+        Check(Find<TextBlock>("Forecast").Text.Contains("24"),"Trend dashboard");
+        Screenshot("monitor");
+        Press("GoCompare");
+        Wait(()=>Find<DockPanel>("ResultsView").IsVisible);
+        Check(Find<ListBox>("Rows").Items.Count==5,"Jump to compared files");
+        Find<RadioButton>("Pulse").IsChecked=true;
+        Find<RadioButton>("LibraryTab").IsChecked=true;
+        Wait(()=>Find<ListBox>("Games").Items.Count>=7);
+        Check(Find<TextBlock>("Best").Text.Contains(drive[..2]),"Prefer SSD respecting reserve");
+        Screenshot("games");
+        window.Width=960;window.Height=650;
+        Press("Theme");Screenshot("games-small");Press("Theme");
+        Find<TextBox>("Reserve").Text="30";
+        Check(Find<TextBlock>("Best").Text.Contains("S:"),"Reserve changes recommendation");
+        Find<RadioButton>("JournalTab").IsChecked=true;
+        Check(Find<ListBox>("LedgerList").Items.Count==2&&Find<TextBlock>("CleanStats").Text.Contains("10 МБ"),"Ledger excludes recycled bytes");
+        window.Width=960;window.Height=650;
+        Find<RadioButton>("FlowTab").IsChecked=true;
+        Wait(()=>Find<ListBox>("SourcesList").Items.Count>=5);
+        Find<TextBox>("LimitGB").Text="130";
+        Press("ToggleWatch");
+        Check(window.Monitoring&&alerts.Count==1,"Threshold notification");
+        Screenshot("monitor-small");
+        Check(Find<RadioButton>("Clean").IsVisible && Find<StackPanel>("Navigation").ActualWidth>=Find<StackPanel>("Navigation").DesiredSize.Width-1,"Navigation fits compact window");
+        var task=window.WatchTick(true);
+        Wait(()=>task.IsCompleted);
+        task.GetAwaiter().GetResult();
+        Check(monitor.History().Count==8&&alerts.Count==2,"Background snapshot and notification, no threshold spam");
+        Press("ToggleWatch");
+        Check(!window.Monitoring,"Stop monitoring");
+        Press("ToggleWatch");
+        var cancel=window.WatchTick(true);
+        Press("ToggleWatch");
+        Wait(()=>cancel.IsCompleted);
+        Check(!window.Monitoring&&monitor.History().Count==8,"Cancel pending automatic snapshot");
+        window.Close();
+    }
     static void CleanUI(Func<List<Volume>> demo)
     {
         window = new MainWindow(lab,demo) { WindowStartupLocation=WindowStartupLocation.Manual,Left=-4200,Top=0,ShowInTaskbar=false };
         window.Show();
-        Check(window.Title=="Diskly","Window title only contains the product name");
         Wait(()=>Find<DockPanel>("ResultsView").IsVisible);
         Find<RadioButton>("Clean").IsChecked=true;
         Wait(()=>Find<Grid>("CleanupPanel").IsVisible);
@@ -335,6 +443,8 @@ class Checks
         Press("HashButton");
         Wait(()=>Find<Grid>("CleanupPanel").IsVisible && first.Items.Count==3);
         Screenshot("duplicates");
+        Press("LeaveOldest");
+        Check(Find<Button>("ChosenTab").Content.ToString()!.EndsWith("5"),"Keep oldest copy");
         Press("LeaveNewest");
         Check(Find<Button>("ChosenTab").Content.ToString()!.EndsWith("5"),"Keep one of three duplicates");
         Find<RadioButton>("BrowseTab").IsChecked=true;
@@ -367,13 +477,14 @@ class Checks
         }
     }
 
-    static void UI()
+    static void UI(bool watchOnly=false)
     {
         var app = new App();
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         app.InitializeComponent();
-        ExportIcon();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        if(watchOnly){WatchUI();app.Shutdown();return;}
+        ExportIcon();
         const long GB = 1024L * MB;
         List<Volume> all = [new(@"C:\","Система",512*GB,80*GB),new(@"D:\","Игры",1024*GB,62*GB),new(@"T:\","Проекты",256*GB,144*GB),
             new(@"X:\","Фото",500*GB,422*GB), new(@"Y:\","Резерв",2*1024*GB,601*GB)];
@@ -555,6 +666,7 @@ class Checks
         Screenshot("review");
         window.Close();
         CleanUI(Demo);
+        WatchUI();
         app.Shutdown();
     }
 
@@ -563,6 +675,13 @@ class Checks
     {
         try
         {
+            if (args is ["--watch-only"])
+            {
+                work=Path.GetFullPath(Path.Combine("test-data",Guid.NewGuid().ToString("N")));
+                Console.WriteLine(work);
+                UI(watchOnly:true);
+                return 0;
+            }
             if (args is ["--recycle-fixture"])
             {
                 RecycleTest(Path.GetFullPath("test-data"),true);

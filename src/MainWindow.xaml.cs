@@ -30,6 +30,7 @@ public partial class MainWindow : Window
         getDrives = drives;
         SourceInitialized += (_,_) => ((System.Windows.Interop.HwndSource)PresentationSource.FromVisual(this)).AddHook(WindowMessage);
         InitializeComponent();
+        InitializeWatch();
         SetTheme(store.LightTheme());
         PreviewKeyDown += CleanShortcut;
     }
@@ -54,6 +55,7 @@ public partial class MainWindow : Window
 
     async Task Reload()
     {
+        incoming=null;
         (history, volumes) = await Task.Run(() => (store.History(), getDrives()));
         if (root == "") root = history.FirstOrDefault()?.Root ?? volumes.FirstOrDefault()?.Root ?? "";
         if (root.Length > 0 && SelectedDisk < 0 && Path.GetPathRoot(root) == root && !history.Any(s => s.SameScope(root)))
@@ -79,7 +81,7 @@ public partial class MainWindow : Window
         ScopeIcon.Data = (Geometry)FindResource(Path.GetPathRoot(root) == root ? "iDisk" : "iFolder");
         Scope.Text = root.Length > 0 ? Display.ShortPath(root, 52) : "Выберите папку на локальном диске";
         Scope.ToolTip = root;
-        ScanButton.IsEnabled = root.Length > 0 && volumes.Any(v => StringComparer.OrdinalIgnoreCase.Equals(v.Root,Path.GetPathRoot(root)));
+        ScanButton.IsEnabled = watchScan==null && root.Length > 0 && volumes.Any(v => StringComparer.OrdinalIgnoreCase.Equals(v.Root,Path.GetPathRoot(root)));
         ScanButton.ToolTip = ScanButton.IsEnabled ? null : "Подключите диск или выберите другую папку";
     }
 
@@ -122,7 +124,7 @@ public partial class MainWindow : Window
 
     void EmptyState(string title, string text)
     {
-        CleanupPanel.Visibility = AnalysisPanel.Visibility = Visibility.Collapsed;
+        PulsePanel.Visibility = CleanupPanel.Visibility = AnalysisPanel.Visibility = Visibility.Collapsed;
         ResultsView.Visibility = HistoryView.Visibility = Working.Visibility = Visibility.Collapsed;
         Empty.Visibility = Visibility.Visible;
         EmptyTitle.Text = title;
@@ -133,13 +135,16 @@ public partial class MainWindow : Window
     void Render()
     {
         if (!ready || closing) return;
+        pulseLoad?.Cancel();
+        AcceptIncoming();
         active?.Cancel();
-        CleanupPanel.Visibility = StudySnapshot.Visibility = AnalysisPanel.Visibility = Notice.Visibility = ResultsView.Visibility = HistoryView.Visibility = Working.Visibility =
+        PulsePanel.Visibility = CleanupPanel.Visibility = StudySnapshot.Visibility = AnalysisPanel.Visibility = Notice.Visibility = ResultsView.Visibility = HistoryView.Visibility = Working.Visibility =
             Empty.Visibility = Comparison.Visibility = Totals.Visibility = Visibility.Collapsed;
         Overview.Visibility = Show(Home.IsChecked == true);
         Pager.Visibility = Show(Home.IsChecked == true && volumes.Count > 1);
         baseline = null;
-        if (Cleaning) OpenCleanup();
+        if (Pulse.IsChecked==true) OpenPulse();
+        else if (Cleaning) OpenCleanup();
         else if (Studying) RenderStudy();
         else if (Log.IsChecked == true)
         {
@@ -282,7 +287,7 @@ public partial class MainWindow : Window
 
     void Busy(string title, bool cancel)
     {
-        CleanupPanel.Visibility = AnalysisPanel.Visibility = Visibility.Collapsed;
+        PulsePanel.Visibility = CleanupPanel.Visibility = AnalysisPanel.Visibility = Visibility.Collapsed;
         Empty.Visibility = ResultsView.Visibility = HistoryView.Visibility = Notice.Visibility = Visibility.Collapsed;
         Working.Visibility = Visibility.Visible;
         Job.Text = title;
@@ -330,7 +335,7 @@ public partial class MainWindow : Window
     bool scanning;
     async void ScanClick(object sender, RoutedEventArgs e)
     {
-        if (scanning || root == "") return;
+        if (watchScan!=null || scanning || root == "") return;
         active?.Cancel();
         using var cts = active = new CancellationTokenSource();
         scanning = true;
@@ -367,6 +372,7 @@ public partial class MainWindow : Window
 
     async void RefreshClick(object sender, RoutedEventArgs e)
     {
+        pulseLoad?.Cancel();
         active?.Cancel();
         Lock(true);
         Busy("Обновляем данные…", false);
@@ -393,8 +399,9 @@ public partial class MainWindow : Window
     {
         if (batchRunning) { active?.Cancel(); e.Cancel=true; return; }
         closing = true;
+        watchTimer.Stop();watchScan?.Cancel();pulseLoad?.Cancel();
         active?.Cancel();
-        e.Cancel = scanning || maintaining;
+        e.Cancel = scanning || maintaining || watchScan!=null;
     }
 
     void CopyPath(object sender, RoutedEventArgs e)

@@ -129,6 +129,9 @@ public partial class MainWindow
             var completed=await completion.Task;
             var success=completed.Where(r=>r.Error==null).ToList();
             foreach(var item in success){picked.Remove(item.Path);gone.Add(item.Path);}
+            var done=success.Select(x=>x.Path).ToHashSet(StringComparer.Ordinal);
+            var sent=plan.Where(x=>done.Contains(x.File.Relative)).ToList();
+            store.LogCleanup(snap.Root,direct,sent.Count,sent.Sum(x=>x.File.Bytes),sent.Sum(x=>x.Allocated??0));
             copies=null;
             SaveMarks();
             string note=$"{(direct?"Удалено":"В Корзине")} · {success.Count} из {plan.Count}. Остальные файлы остаются отмеченными.\nСнимок хранит прежние размеры. Повторите сканирование для обновления.";
