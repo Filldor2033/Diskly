@@ -18,12 +18,12 @@ public partial class MainWindow : Window
     bool ready, configuring, closing;
     CancellationTokenSource? active;
     Results? results;
-    static readonly string[] Filters = ["Все изменения", "Выросло", "Уменьшилось", "Появилось", "Исчезло"];
+    static readonly string[] Filters = ["Все изменения", "Выросло", "Уменьшилось", "Появилось", "Исчезло", "Перемещения"];
     static Visibility Show(bool yes) => yes ? Visibility.Visible : Visibility.Collapsed;
     bool Comparing => Compare.IsChecked == true;
     bool Folders => FolderView.IsChecked == true;
 
-    public MainWindow() : this(new Storage(Path.Combine(AppContext.BaseDirectory, "Data")), Volume.Local) { }
+    public MainWindow() : this(new Storage(Path.Combine(AppContext.BaseDirectory, "Data")){Journal=new NtfsChanges()}, Volume.Local) { }
     public MainWindow(Storage storage, Func<List<Volume>> drives)
     {
         store = storage;
@@ -31,6 +31,7 @@ public partial class MainWindow : Window
         SourceInitialized += (_,_) => ((System.Windows.Interop.HwndSource)PresentationSource.FromVisual(this)).AddHook(WindowMessage);
         InitializeComponent();
         InitializeWatch();
+        InitMeter();
         SetTheme(store.LightTheme());
         PreviewKeyDown += CleanShortcut;
     }
@@ -276,7 +277,7 @@ public partial class MainWindow : Window
         int count = results.Count(filter);
         string info = count > Results.Limit ? $"Показано {Results.Limit} из {Display.Count(count)}" : $"Найдено: {Display.Count(count)}";
         Summary.Text = Comparing ? info + (Folders ? "   ·   Папки включают вложенные данные" : "   ·   По величине изменения")
-            : $"{selected.Caption}   ·   {info}";
+            : $"{selected.Caption}   ·   {info}   ·   {selected.ScanLabel}";
         Summary.ToolTip = Summary.Text;
         SetSelectionScope(selected);
         MarkOverview(rows);
@@ -350,7 +351,8 @@ public partial class MainWindow : Window
         });
         try
         {
-            long id = await Task.Run(() => store.Scan(root, progress, cts.Token));
+            bool full=FullScan.IsChecked==true;
+            long id = await Task.Run(() => store.Scan(root, progress, cts.Token,full));
             Cancel.IsEnabled = false;
             await Reload();
             selected = history.Single(s => s.Id == id);

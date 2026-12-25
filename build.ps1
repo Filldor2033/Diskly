@@ -20,7 +20,7 @@ if ($LASTEXITCODE) { throw 'Checks failed' }
 $stage = Join-Path $PWD (".artifacts\publish-" + [guid]::NewGuid().ToString('N') + "\Diskly")
 dotnet publish src\Diskly.csproj --no-restore -c Release -r win-x64 --self-contained true -o $stage -p:DebugType=none -p:DebugSymbols=false
 if ($LASTEXITCODE) { throw 'Publish failed' }
-Copy-Item -LiteralPath .\README.md -Destination $stage
+Copy-Item -LiteralPath .\GUIDE.md -Destination "$stage\README.md"
 $licenses = New-Item -ItemType Directory -Path "$stage\licenses"
 $version = (Get-Content -Raw -LiteralPath "$stage\Diskly.deps.json" | ConvertFrom-Json).libraries.PSObject.Properties.Name |
     Where-Object { $_ -match 'Microsoft\.NETCore\.App\.Runtime\.win-x64/' } | Select-Object -First 1

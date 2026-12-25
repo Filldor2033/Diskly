@@ -56,12 +56,14 @@ public sealed partial class Storage(string folder)
             CREATE TABLE IF NOT EXISTS blocks (
                 scan INTEGER, folder INTEGER, seq INTEGER, first TEXT, last TEXT, payload BLOB NOT NULL,
                 PRIMARY KEY(scan,folder,seq)) WITHOUT ROWID;
-            SELECT * FROM scans ORDER BY id DESC;
+            CREATE TABLE IF NOT EXISTS checkpoints (
+                scan INTEGER PRIMARY KEY, serial INTEGER,dir INTEGER,journal INTEGER,position INTEGER,method TEXT);
+            SELECT scans.*,coalesce(checkpoints.method,'') FROM scans LEFT JOIN checkpoints ON checkpoints.scan=scans.id ORDER BY scans.id DESC;
             """);
         using var r = cmd.ExecuteReader();
         List<Snapshot> rows = [];
         while (r.Read()) rows.Add(new(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetInt64(3),
-            r.GetInt64(4), r.GetInt64(5), r.GetInt64(6), r.GetInt64(7), r.IsDBNull(8) ? null : r.GetInt64(8)));
+            r.GetInt64(4), r.GetInt64(5), r.GetInt64(6), r.GetInt64(7), r.IsDBNull(8) ? null : r.GetInt64(8)){Method=r.GetString(9)});
         return rows;
     }
 
@@ -84,7 +86,14 @@ public sealed partial class Storage(string folder)
         public void Dispose() => Children.Dispose();
     }
 
-    public long Scan(string target, IProgress<ScanProgress> progress, CancellationToken token)
+    public long Scan(string target, IProgress<ScanProgress> progress, CancellationToken token,bool forceFull=false)
+    {
+        try { return Capture(target,progress,token,forceFull); }
+        catch(SqliteException ex) when(ex.SqliteErrorCode==13 && LimitBytes>0)
+        { throw new IOException("Недостаточно места или достигнут лимит истории. Проверьте диск и лимит на вкладке «История».",ex); }
+    }
+
+    long Capture(string target,IProgress<ScanProgress> progress,CancellationToken token,bool forceFull)
     {
         token.ThrowIfCancellationRequested();
         string root = Normalize(target);
@@ -95,6 +104,7 @@ public sealed partial class Storage(string folder)
         catch (Exception ex) when (AccessError(ex)) { }
         using var scratch = new Scratch(data);
         using var db = Open();
+        ApplyLimit(db);
         using (var setup = Command(db, """
             ATTACH DATABASE $file AS scratch;
             CREATE TABLE scratch.pending (folder INTEGER, path TEXT, bytes INTEGER, modified INTEGER, created INTEGER, written INTEGER,
@@ -161,68 +171,79 @@ public sealed partial class Storage(string folder)
             skip.ExecuteNonQuery();
         }
 
-        // Post-order traversal aggregates sizes without holding the entire tree in memory.
-        Stack<Frame> stack = new();
-        stack.Push(new(new DirectoryInfo(root)));
-        try
+        var (cursor,plan,method)=PrepareReuse(db,tx,root,id,forceFull,token);
+        if(plan!=null&&Increment(db,tx,root,plan,id,progress,token,out var updated))
         {
-            while (stack.TryPeek(out var frame))
+            (bytes,files,folders)=updated;
+            progress.Report(new("Изменения применены · "+method,files,folders,bytes,0,0));
+        }
+        else
+        {
+            method="";
+            // Post-order traversal aggregates sizes without holding the entire tree in memory.
+            Stack<Frame> stack = new();
+            stack.Push(new(new DirectoryInfo(root)));
+            try
             {
-                token.ThrowIfCancellationRequested();
-                if (timer.ElapsedMilliseconds >= 125)
+                while (stack.TryPeek(out var frame))
                 {
-                    progress.Report(new(frame.Directory.FullName, files, folders, bytes, missed, links));
-                    timer.Restart();
-                }
-                bool more;
-                try { more = frame.Children.MoveNext(); }
-                catch (Exception ex) when (AccessError(ex) && stack.Count > 1)
-                {
-                    Skip(frame.Directory.FullName, ex.Message);
-                    more = false;
-                }
-                if (!more)
-                {
-                    stack.Pop().Dispose();
-                    if (stack.TryPeek(out var parent))
+                    token.ThrowIfCancellationRequested();
+                    if (timer.ElapsedMilliseconds >= 125)
                     {
-                        parent.Bytes += frame.Bytes;
-                        Record(frame.Directory.FullName, true, frame.Bytes);
-                        folders++;
+                        progress.Report(new(frame.Directory.FullName, files, folders, bytes, missed, links));
+                        timer.Restart();
                     }
-                    continue;
-                }
-                var item = frame.Children.Current;
-                if (Paths.Equals(item.FullName, data)) continue;
-                try
-                {
-                    if (item.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                        Skip(item.FullName, "Ссылка или точка повторного анализа", true);
-                    else if (item is DirectoryInfo sub)
-                        stack.Push(new(sub));
-                    else
+                    bool more;
+                    try { more = frame.Children.MoveNext(); }
+                    catch (Exception ex) when (AccessError(ex) && stack.Count > 1)
                     {
-                        long length = ((FileInfo)item).Length;
-                        Record(item.FullName, false, length, item.CreationTimeUtc.Ticks, item.LastWriteTimeUtc.Ticks);
-                        frame.Bytes += length;
-                        bytes += length;
-                        files++;
+                        Skip(frame.Directory.FullName, ex.Message);
+                        more = false;
                     }
+                    if (!more)
+                    {
+                        stack.Pop().Dispose();
+                        if (stack.TryPeek(out var parent))
+                        {
+                            parent.Bytes += frame.Bytes;
+                            Record(frame.Directory.FullName, true, frame.Bytes);
+                            folders++;
+                        }
+                        continue;
+                    }
+                    var item = frame.Children.Current;
+                    if (Paths.Equals(item.FullName, data)) continue;
+                    try
+                    {
+                        if (item.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                            Skip(item.FullName, "Ссылка или точка повторного анализа", true);
+                        else if (item is DirectoryInfo sub)
+                            stack.Push(new(sub));
+                        else
+                        {
+                            long length = ((FileInfo)item).Length;
+                            Record(item.FullName, false, length, item.CreationTimeUtc.Ticks, item.LastWriteTimeUtc.Ticks);
+                            frame.Bytes += length;
+                            bytes += length;
+                            files++;
+                        }
+                    }
+                    catch (Exception ex) when (AccessError(ex)) { Skip(item.FullName, ex.Message); }
                 }
-                catch (Exception ex) when (AccessError(ex)) { Skip(item.FullName, ex.Message); }
+            }
+            finally { foreach (var frame in stack) frame.Dispose(); }
+
+            progress.Report(new(root, files, folders, bytes, missed, links));
+            token.ThrowIfCancellationRequested();
+            foreach (bool dirs in new[] { false, true })
+            {
+                progress.Report(new(dirs ? "Сохраняем папки…" : "Сжимаем список файлов…", files, folders, bytes, missed, links));
+                var list = buffer[dirs ? 1 : 0];
+                if (!spilled) list.Sort((a,b) => PathOrder(a.Path,b.Path));
+                Pack(db, tx, id, dirs, spilled ? Unpacked(db, tx, id, dirs, true, token) : list,token);
             }
         }
-        finally { foreach (var frame in stack) frame.Dispose(); }
-
-        progress.Report(new(root, files, folders, bytes, missed, links));
-        token.ThrowIfCancellationRequested();
-        foreach (bool dirs in new[] { false, true })
-        {
-            progress.Report(new(dirs ? "Сохраняем папки…" : "Сжимаем список файлов…", files, folders, bytes, missed, links));
-            var list = buffer[dirs ? 1 : 0];
-            if (!spilled) list.Sort((a,b) => PathOrder(a.Path,b.Path));
-            Pack(db, tx, id, dirs, spilled ? Unpacked(db, tx, id, dirs, true, token) : list,token);
-        }
+        if(cursor!=null)Checkpoint(db,tx,id,cursor,method);
         using var end = Command(db, """
             UPDATE scans SET bytes=$bytes,files=$files,folders=$folders,missed=$missed,links=$links,free=$free
             WHERE id=$id
@@ -296,6 +317,7 @@ public sealed partial class Storage(string folder)
         // Both readers follow SQLite's UTF-8 binary ordering. Merge with bounded memory.
         using var a = Entries(db, previous, folders, token).GetEnumerator();
         using var b = rows.GetEnumerator();
+        var matcher=new Relocations(results,current.Root);
         bool left = a.MoveNext(), right = b.MoveNext();
         while (left || right)
         {
@@ -306,13 +328,18 @@ public sealed partial class Storage(string folder)
                 if (!excluded.Contains(key, folders))
                 {
                     Entry entry = new(key, order > 0 ? null : a.Current.Bytes, order < 0 ? null : b.Current.Bytes);
-                    results.Add(entry, true);
-                    if (!folders) results.Track(current.Root,entry);
+                    if(folders)results.Add(entry,true);
+                    else
+                    {
+                        var item=order>0?b.Current:a.Current;
+                        matcher.Accept(entry,item.Created,item.Written);
+                    }
                 }
             }
             if (order <= 0) left = a.MoveNext();
             if (order >= 0) right = b.MoveNext();
         }
+        matcher.Finish(token);
         return results;
     }
 }

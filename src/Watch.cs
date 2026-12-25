@@ -16,13 +16,20 @@ public partial class MainWindow
     Forms.NotifyIcon? tray;
     System.Drawing.Icon? trayIcon;
     string watchMessage="";
+    bool growthAlert;
     List<Snapshot>? incoming;
     internal bool Monitoring=>watchRoot!=null;
 
+    void StopFeed()
+    {
+        var old=store.SessionFeed;
+        store.SessionFeed=null;
+        (old as IDisposable)?.Dispose();
+    }
     void InitializeWatch()
     {
         watchTimer.Tick+=async (_,_)=>await WatchTick();
-        Closed+=(_,_)=>{watchTimer.Stop();tray?.Dispose();trayIcon?.Dispose();};
+        Closed+=(_,_)=>{StopFeed();watchTimer.Stop();tray?.Dispose();trayIcon?.Dispose();};
     }
     void UpdateWatch()
     {
@@ -39,13 +46,14 @@ public partial class MainWindow
     {
         if(Monitoring)
         {
-            watchTimer.Stop();watchRoot=null;watchMessage="";watchScan?.Cancel();UpdateWatch();return;
+            watchTimer.Stop();StopFeed();watchRoot=null;watchMessage="";watchScan?.Cancel();UpdateWatch();return;
         }
         if(selected==null||watchScan!=null)return;
         if(!Gigabytes(LimitGB.Text,out limit)||limit==0)
         {WatchInfo.Text="Введите положительный порог в ГБ.";return;}
         interval=TimeSpan.FromMinutes(Frequency.SelectedIndex switch{0=>15,1=>60,2=>360,_=>1440});
         watchRoot=selected.Root;
+        if(store.Journal!=null)store.SessionFeed=FolderFeed.Start(watchRoot);
         warned=false;
         due=DateTime.UtcNow+interval;
         watchMessage="";
@@ -88,27 +96,32 @@ public partial class MainWindow
             if(!force&&DateTime.UtcNow<due)return;
             if(!Navigation.IsEnabled||!IsEnabled||scanning||maintaining||batchRunning)return;
             due=DateTime.UtcNow+interval;
-            Refresh.IsEnabled=Optimize.IsEnabled=ScanButton.IsEnabled=false;
+            Budget.IsEnabled=Refresh.IsEnabled=Optimize.IsEnabled=ScanButton.IsEnabled=false;
             UpdateWatch();
             var progress=new Progress<ScanProgress>(p=>{
                 if(watchScan==cts&&Monitoring)WatchInfo.Text=$"{Display.ShortPath(path,32)}   ·   Сканирование   ·   {Display.Count(p.Files)} файлов   ·   {Display.Size(p.Bytes)}";
             });
-            var (rows,summary)=await Task.Run(()=>
+            long threshold=GrowthLimit;
+            var (rows,summary,spike)=await Task.Run(()=>
             {
                 var id=store.Scan(path,progress,token);
                 var list=store.History();
                 var latest=list.Single(s=>s.Id==id);
                 var old=list.FirstOrDefault(s=>s.Id<id&&s.SameScope(path));
-                if(old==null)return(list,"Сохранён первый снимок.");
-                var movements=store.Read(latest,old,false,token).SourcesBySize();
+                if(old==null)return(list,"Сохранён первый снимок.",false);
+                var comparison=store.Read(latest,old,false,token);
+                var growth=comparison.Growth(threshold);
+                var movements=comparison.SourcesBySize();
                 var leaders=movements.Where(m=>m.Bytes>0).Take(3).Select(m=>m.App+" "+m.Delta);
                 string delta=latest.Free-old.Free is long n?"Свободное место на диске "+Display.Delta(n):"Файлы "+Display.Delta(latest.Bytes-old.Bytes);
-                return(list,delta+"\n"+string.Join("   ·   ",leaders));
+                string detail=growth.Count==0?string.Join("   ·   ",leaders):
+                    string.Join("\n",growth.Take(3).Select(g=>Display.ShortPath(g.App,46)+" "+g.Delta));
+                return(list,delta+"\n"+detail,growth.Count>0);
             },token);
             token.ThrowIfCancellationRequested();
             due=DateTime.UtcNow+interval;
             incoming=rows;
-            watchMessage=summary.Split('\n')[0];
+            watchMessage=(spike?"Резкий рост папок   ·   ":"")+summary.Split('\n')[0];
             volumes=current;
             startIndex=Math.Max(0,SelectedDisk);PopulateDrives();
             if(Pulse.IsChecked==true&&Navigation.IsEnabled)
@@ -118,7 +131,7 @@ public partial class MainWindow
                 OpenPulse();
             }
             else if(Log.IsChecked==true&&Navigation.IsEnabled){AcceptIncoming();PrepareHistory();}
-            Alert("Новый снимок · "+Display.ShortPath(path,32),summary);
+            Alert((spike?"Резкий рост папок · ":"Новый снимок · ")+Display.ShortPath(path,32),summary);
         }
         catch(OperationCanceledException){}
         catch(Exception ex)
@@ -136,6 +149,7 @@ public partial class MainWindow
             if(closing){if(!scanning&&!maintaining&&!batchRunning)Close();}
             else
             {
+                Budget.IsEnabled=true;
                 if(Navigation.IsEnabled){Refresh.IsEnabled=Optimize.IsEnabled=true;SyncScope();}
                 UpdateWatch();
             }
@@ -154,7 +168,7 @@ public partial class MainWindow
             if(!Navigation.IsEnabled)return;
             AcceptIncoming();
             selected=history.FirstOrDefault(s=>s.SameScope(watchRoot??root))??selected;
-            FlowTab.IsChecked=true;
+            if(growthAlert)ActivityTab.IsChecked=true;else FlowTab.IsChecked=true;
             if(Pulse.IsChecked==true)OpenPulse();else Pulse.IsChecked=true;
         };
     }
@@ -167,6 +181,7 @@ public partial class MainWindow
     internal Action<string,string>? Notify {get;init;}
     void Alert(string title,string text)
     {
+        growthAlert=title.StartsWith("Резкий рост",StringComparison.Ordinal);
         if(Notify!=null){Notify(title,text);return;}
         try
         {

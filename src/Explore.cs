@@ -239,6 +239,7 @@ public partial class MainWindow
 
     void PrepareHistory()
     {
+        PrepareTravel();
         DatabaseSize.Text = "База   " + Display.Size(store.DatabaseBytes);
         var drives = history.Select(s => Path.GetPathRoot(s.Root)!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         ChartDrive.ItemsSource = drives;

@@ -92,7 +92,7 @@
     <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
      <Image Source="{StaticResource Logo}" Width="36" Height="36"/>
      <TextBlock Text="Diskly" FontSize="23" FontWeight="Bold" Margin="9,0,0,2"/>
-     <TextBlock Text="0.5" Margin="6,4,0,0" Style="{StaticResource Hint}" FontSize="12"/>
+     <TextBlock Text="0.6" Margin="6,4,0,0" Style="{StaticResource Hint}" FontSize="12"/>
     </StackPanel>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
      <Button x:Name="Theme" Style="{StaticResource Caption}" Click="ThemeClick"><Viewbox Width="20" Height="20" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iSun}" x:Name="ThemeIcon"/></Viewbox></Button>
@@ -139,6 +139,7 @@
     </Grid>
     <DockPanel Margin="0,18,0,20">
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+      <CheckBox x:Name="FullScan" Content="Полный обход" VerticalAlignment="Center" Margin="4,0,12,0" ToolTip="Не использовать историю изменений NTFS при ручном сканировании"/>
       <Button Click="ChooseFolder" x:Name="Choose" Margin="8,0,10,0" Background="{DynamicResource Button}"><StackPanel Orientation="Horizontal">
        <Viewbox Width="20" Height="20" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iFolder}" /></Viewbox><TextBlock Text="Выбрать папку"/>
       </StackPanel></Button>
@@ -257,10 +258,44 @@
       <StackPanel DockPanel.Dock="Top" Margin="19,5,19,12">
        <DockPanel>
         <Button DockPanel.Dock="Right" x:Name="Optimize" Click="CompactHistory" Content="Сжать базу" Padding="13,7" ToolTip="Сжать старые снимки и вернуть свободные страницы базы на диск"/>
+        <ComboBox x:Name="Budget" DockPanel.Dock="Right" Width="140" Margin="0,0,10,0" SelectionChanged="BudgetChanged" ToolTip="Максимальный размер файла базы. При достижении предела запись приостановится, старые снимки сохранятся.">
+         <ComboBoxItem>Без лимита</ComboBoxItem><ComboBoxItem>До 256 МБ</ComboBoxItem><ComboBoxItem>До 512 МБ</ComboBoxItem><ComboBoxItem>До 1 ГБ</ComboBoxItem><ComboBoxItem>До 2 ГБ</ComboBoxItem><ComboBoxItem>До 5 ГБ</ComboBoxItem>
+        </ComboBox>
         <TextBlock x:Name="DatabaseSize" DockPanel.Dock="Right" Style="{StaticResource Hint}" Margin="0,0,14,0"/>
         <TextBlock Style="{StaticResource Section}" DockPanel.Dock="Left" Text="Свободно на диске" Margin="0,0,14,0"/>
         <ComboBox x:Name="ChartDrive" SelectionChanged="ChartSelected" Width="86" HorizontalAlignment="Left"/>
        </DockPanel>
+       <Border Background="{DynamicResource Base}" CornerRadius="10" Padding="12,9" Margin="0,10,0,0">
+        <StackPanel>
+         <DockPanel>
+          <TextBlock DockPanel.Dock="Left" Text="Машина времени" FontWeight="SemiBold" Margin="0,0,13,0"/>
+          <Button x:Name="TravelDiff" DockPanel.Dock="Right" Content="Сравнить с последним" Style="{StaticResource Primary}" Padding="11,7" Click="TravelCompare"/>
+          <Button x:Name="TravelShow" DockPanel.Dock="Right" Content="Открыть" Padding="10,7" Margin="10,0" Click="TravelOpen"/>
+          <DatePicker x:Name="TravelDate" DockPanel.Dock="Right" Width="138" Margin="10,0,0,0" Language="ru-RU" VerticalAlignment="Center" SelectedDateChanged="TravelChanged" SelectedDateFormat="Short" ToolTip="Выберите день или введите дату">
+           <DatePicker.Template>
+            <ControlTemplate TargetType="DatePicker">
+             <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="7">
+              <Grid x:Name="PART_Root">
+               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="36"/></Grid.ColumnDefinitions>
+               <DatePickerTextBox x:Name="PART_TextBox" VerticalContentAlignment="Center" Padding="8,0,0,0" Background="Transparent" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Blue}" BorderThickness="0">
+                <DatePickerTextBox.Template><ControlTemplate TargetType="DatePickerTextBox">
+                 <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Margin="9,0,0,0"/>
+                </ControlTemplate></DatePickerTextBox.Template>
+               </DatePickerTextBox>
+               <Button x:Name="PART_Button" Grid.Column="1" Style="{StaticResource Link}" Padding="8" Height="33" ToolTip="Выбрать дату">
+                <Viewbox Width="17" Height="17"><Path Style="{StaticResource Icon}" Data="M3,7 Q3,5 5,5 H19 Q21,5 21,7 V19 Q21,21 19,21 H5 Q3,21 3,19 Z M3,10 H21 M8,3 V7 M16,3 V7 M8,15 H10 M14,15 H16"/></Viewbox>
+               </Button>
+               <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" StaysOpen="False"/>
+              </Grid>
+             </Border>
+            </ControlTemplate>
+           </DatePicker.Template>
+          </DatePicker>
+          <ComboBox x:Name="TravelScope" SelectionChanged="TravelChanged" ToolTip="Область снимка"/>
+         </DockPanel>
+         <TextBlock x:Name="TravelHint" Margin="0,6,0,0" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+       </Border>
        <Canvas x:Name="Chart" Height="130" Margin="0,10,0,0" ClipToBounds="True" SizeChanged="ChartResized"/>
        <TextBlock x:Name="ChartNote" Style="{StaticResource Hint}" Margin="0,4,0,6"/>
       </StackPanel>
@@ -316,14 +351,14 @@
       <Grid>
        <ListBox x:Name="Rows" ScrollViewer.VerticalScrollBarVisibility="Visible">
         <ListBox.ItemTemplate><DataTemplate>
-         <Grid ToolTip="{Binding Relative}" Width="{Binding ActualWidth,ElementName=Rows,Converter={StaticResource RowWidth}}">
+         <Grid ToolTip="{Binding Detail}" Width="{Binding ActualWidth,ElementName=Rows,Converter={StaticResource RowWidth}}">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="130"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="125"/><ColumnDefinition Width="97"/></Grid.ColumnDefinitions>
           <DockPanel Margin="0,0,18,0">
            <CheckBox VerticalAlignment="Center" Margin="0,0,10,0" Click="PickOverview" IsChecked="{Binding Marked,Mode=OneWay}" IsEnabled="{Binding CanPick}" ToolTip="Выбрать для групповой очистки" AutomationProperties.Name="{Binding Name}"/>
            <local:EntryIcon IsFolder="{Binding IsChecked,ElementName=FolderView}" FileName="{Binding Name}" Width="23" Height="23" Margin="0,0,13,0"/>
            <StackPanel>
             <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-            <TextBlock Style="{StaticResource Hint}" Text="{Binding Relative}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Style="{StaticResource Hint}" Text="{Binding LocationText}" TextTrimming="CharacterEllipsis"/>
            </StackPanel>
           </DockPanel>
           <Grid Grid.Column="1" Grid.ColumnSpan="4">
@@ -381,6 +416,7 @@
        </ComboBox>
        <StackPanel Orientation="Horizontal">
         <RadioButton x:Name="FlowTab" GroupName="PulseTabs" Checked="PulseTabChanged" IsChecked="True" Content="Динамика" Padding="15,9"/>
+        <RadioButton x:Name="ActivityTab" GroupName="PulseTabs" Checked="PulseTabChanged" Content="Активность" Padding="15,9"/>
         <RadioButton x:Name="LibraryTab" GroupName="PulseTabs" Checked="PulseTabChanged" Content="Игровая библиотека" Padding="15,9"/>
         <RadioButton x:Name="JournalTab" GroupName="PulseTabs" Checked="PulseTabChanged" Content="Журнал очистки" Padding="15,9"/>
        </StackPanel>
@@ -417,6 +453,58 @@
              <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Increase}"/><Style.Triggers><DataTrigger Binding="{Binding Growth}" Value="False"><Setter Property="Foreground" Value="{DynamicResource Decrease}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
             </TextBlock>
            </Grid>
+          </DataTemplate></ListBox.ItemTemplate>
+         </ListBox>
+        </DockPanel>
+       </Border>
+      </Grid>
+      <Grid x:Name="ActivityPanel" Grid.Row="1" Visibility="Collapsed">
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="0.88*"/></Grid.ColumnDefinitions>
+       <DockPanel Margin="0,0,20,0">
+        <DockPanel DockPanel.Dock="Top">
+         <Border DockPanel.Dock="Right" CornerRadius="10" Background="{DynamicResource Base}" Padding="10,4">
+          <StackPanel Orientation="Horizontal"><Ellipse Fill="{DynamicResource Decrease}" Width="7" Height="7" Margin="0,0,6,0"/><TextBlock Text="Сейчас" FontSize="13"/></StackPanel>
+         </Border>
+         <TextBlock Text="Запись по процессам" Style="{StaticResource Section}"/>
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Top" x:Name="MeterSummary" Margin="0,6,0,12" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis"/>
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" TextWrapping="Wrap" Style="{StaticResource Hint}" Text="Счётчики Windows по всему ПК включают сеть и устройства. Записанные байты не равны занятому месту."/>
+        <DockPanel DockPanel.Dock="Top" Margin="12,0,14,4">
+         <TextBlock DockPanel.Dock="Right" Width="92" TextAlignment="Right" Text="За сеанс" Style="{StaticResource Hint}"/>
+         <TextBlock DockPanel.Dock="Right" Width="110" TextAlignment="Right" Text="Скорость" Style="{StaticResource Hint}"/>
+         <TextBlock Text="Процесс и PID" Style="{StaticResource Hint}"/>
+        </DockPanel>
+        <ListBox x:Name="Writers" VirtualizingPanel.VirtualizationMode="Recycling">
+         <ListBox.ItemTemplate><DataTemplate>
+          <DockPanel Margin="0,6">
+           <TextBlock DockPanel.Dock="Right" Width="92" TextAlignment="Right" Text="{Binding Sum}" Style="{StaticResource Hint}"/>
+           <TextBlock DockPanel.Dock="Right" Width="110" TextAlignment="Right" FontWeight="SemiBold" Foreground="{DynamicResource Blue}" Text="{Binding Rate}"/>
+           <StackPanel><TextBlock Text="{Binding Caption}" ToolTip="{Binding Caption}" TextTrimming="CharacterEllipsis"/><local:SpaceBar Usage="{Binding Share}" Height="4" Margin="0,7,0,0"/></StackPanel>
+          </DockPanel>
+         </DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+       </DockPanel>
+       <Border Grid.Column="1" BorderBrush="{DynamicResource Edge}" BorderThickness="1,0,0,0" Padding="18,0,0,0">
+        <DockPanel>
+         <TextBlock DockPanel.Dock="Top" Text="Какие папки выросли" ToolTip="Сумма изменений файлов внутри папки, без вложенных каталогов и предполагаемых перемещений" Style="{StaticResource Section}"/>
+         <TextBlock x:Name="GrowthLabel" DockPanel.Dock="Top" Style="{StaticResource Hint}" Margin="0,6,0,12" TextWrapping="Wrap"/>
+         <Border DockPanel.Dock="Bottom" CornerRadius="10" Background="{DynamicResource Base}" Padding="12" Margin="0,8,0,0">
+          <StackPanel>
+           <DockPanel>
+            <ComboBox DockPanel.Dock="Right" x:Name="GrowthThreshold" Width="100" SelectedIndex="2">
+             <ComboBoxItem>100 МБ</ComboBoxItem><ComboBoxItem>500 МБ</ComboBoxItem><ComboBoxItem>1 ГБ</ComboBoxItem><ComboBoxItem>5 ГБ</ComboBoxItem><ComboBoxItem>10 ГБ</ComboBoxItem>
+            </ComboBox>
+            <TextBlock Text="Сообщать о росте от" TextWrapping="Wrap"/>
+           </DockPanel>
+           <TextBlock Margin="0,5,0,0" Text="Проверка при плановом сканировании" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+          </StackPanel>
+         </Border>
+         <ListBox x:Name="GrowthRows">
+          <ListBox.ItemTemplate><DataTemplate>
+           <DockPanel Margin="0,9">
+            <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" Foreground="{DynamicResource Increase}" FontWeight="SemiBold" Text="{Binding Delta}"/>
+            <TextBlock Text="{Binding App}" TextTrimming="CharacterEllipsis" ToolTip="{Binding App}"/>
+           </DockPanel>
           </DataTemplate></ListBox.ItemTemplate>
          </ListBox>
         </DockPanel>

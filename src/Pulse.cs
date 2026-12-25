@@ -71,6 +71,7 @@ public partial class MainWindow
         using var cts=pulseLoad=new CancellationTokenSource();
         var token=cts.Token;
         Horizon.Visibility=Flow.Visibility=Show(FlowTab.IsChecked==true);
+        ActivityPanel.Visibility=Show(ActivityTab.IsChecked==true);
         LibraryPanel.Visibility=Show(LibraryTab.IsChecked==true);
         Journal.Visibility=Show(JournalTab.IsChecked==true);
         UpdateWatch();
@@ -91,6 +92,7 @@ public partial class MainWindow
                     (prev.Missed+prev.Links+s.Missed+s.Links>0?"   ·   Есть пропуски":"");
                 Compared.ToolTip=prev.Moment+" → "+s.Moment+"\nЭто оценка по папкам, процесс записи не отслеживается.";
             }
+            else if(ActivityTab.IsChecked==true)await LoadGrowth(s,token);
             else if(LibraryTab.IsChecked==true)
             {
                 Games.ItemsSource=null;

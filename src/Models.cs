@@ -48,19 +48,21 @@ public record Volume(string Root, string Label, long Capacity, long Free)
 public record Snapshot(long Id, string Root, long UtcTicks, long Bytes, long Files, long Folders,
     long Missed, long Links, long? Free)
 {
+    public string Method {get;init;}="";
+    public string ScanLabel=>Method==""?"Полный обход":"По изменениям · "+Method;
     public string Moment => new DateTime(UtcTicks, DateTimeKind.Utc).ToLocalTime().ToString("dd.MM.yyyy  HH:mm:ss");
     public string Caption => $"#{Id}   ·   {Moment}   ·   {Display.Size(Bytes)}";
     public string Size => Display.Size(Bytes);
     public string Location => Display.ShortPath(Root, 30);
     public string Count => Display.Count(Files);
-    public string Issues => Missed > 0 ? "Пропущено: " + Display.Count(Missed) : "Без ошибок";
-    public string Skips => $"Недоступно: {Display.Count(Missed)}   ·   Ссылок: {Display.Count(Links)}";
+    public string Issues => Method!=""?"Быстро · "+Method:Missed > 0 ? "Пропущено: " + Display.Count(Missed) : "Без ошибок";
+    public string Skips => $"{ScanLabel}   ·   Недоступно: {Display.Count(Missed)}   ·   Ссылок: {Display.Count(Links)}";
     public bool SameScope(string root) => StringComparer.OrdinalIgnoreCase.Equals(Root, root);
 }
 
 public record ScanProgress(string Path, long Files, long Folders, long Bytes, long Missed, long Links);
 
-public enum Change { All, Grew, Shrank, Added, Removed }
+public enum Change { All, Grew, Shrank, Added, Removed, Moved }
 
 public abstract record SnapshotRow : INotifyPropertyChanged
 {
@@ -75,15 +77,19 @@ public abstract record SnapshotRow : INotifyPropertyChanged
 
 public record Entry(string Relative, long? Before, long? After) : SnapshotRow
 {
+    public string? OldPath {get;init;}
+    public string LocationText=>OldPath==null?Relative:OldPath+"  →  "+Relative;
+    public string Detail=>OldPath==null?Relative:$"Возможное перемещение по размеру и датам\nБыло   {OldPath}\nСтало   {Relative}";
     public bool? Marked { get; set; }
     public bool CanPick => After.HasValue && !Recycled;
     public long Difference => (After ?? 0) - (Before ?? 0);
-    public long Magnitude => Math.Abs(Difference);
-    public Change Kind => Before is null ? Change.Added : After is null ? Change.Removed
+    public long Magnitude => OldPath!=null ? After??0 : Math.Abs(Difference);
+    public Change Kind => OldPath!=null ? Change.Moved : Before is null ? Change.Added : After is null ? Change.Removed
         : Difference > 0 ? Change.Grew : Change.Shrank;
     public string Status => Kind switch
     {
         Change.Added => "Появилось", Change.Removed => "Исчезло",
+        Change.Moved => Path.GetDirectoryName(OldPath)==Path.GetDirectoryName(Relative)?"Смена имени?":"Перемещение?",
         Change.Grew => "Выросло", _ => "Уменьшилось"
     };
     public string Name => Path.GetFileName(Relative);
@@ -97,8 +103,8 @@ public record Entry(string Relative, long? Before, long? After) : SnapshotRow
 public sealed partial class Results
 {
     public const int Limit = 200;
-    readonly PriorityQueue<Entry, long>[] groups = [new(), new(), new(), new(), new()];
-    readonly int[] counts = new int[5];
+    readonly PriorityQueue<Entry, long>[] groups = [new(), new(), new(), new(), new(), new()];
+    readonly int[] counts = new int[6];
     public int Count(Change filter) => counts[(int)filter];
     public void Add(Entry entry, bool compare)
     {

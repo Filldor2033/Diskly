@@ -158,7 +158,7 @@ public sealed partial class Storage
         remove.Parameters.AddWithValue("$time",scan.UtcTicks);
         remove.Parameters.AddWithValue("$root",scan.Root);
         if (remove.ExecuteNonQuery() != 1) throw new IOException("Список снимков изменился. Обновите историю.");
-        using var clean = Command(db,"DELETE FROM items WHERE scan=$id; DELETE FROM blocks WHERE scan=$id; DELETE FROM skips WHERE scan=$id",tx);
+        using var clean = Command(db,"DELETE FROM checkpoints WHERE scan=$id; DELETE FROM items WHERE scan=$id; DELETE FROM blocks WHERE scan=$id; DELETE FROM skips WHERE scan=$id",tx);
         clean.Parameters.AddWithValue("$id",scan.Id);
         clean.ExecuteNonQuery();
         tx.Commit();

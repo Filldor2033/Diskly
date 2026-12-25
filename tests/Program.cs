@@ -15,6 +15,7 @@ class Checks
     static Storage db = null!;
     static MainWindow window = null!;
     const int MB = 1024 * 1024;
+    static readonly HashSet<string> temporarySamples=new(StringComparer.OrdinalIgnoreCase);
     sealed class Capture(Action<ScanProgress> receive) : IProgress<ScanProgress>
     {
         public void Report(ScanProgress value) => receive(value);
@@ -32,6 +33,7 @@ class Checks
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         using var file = File.Create(path);
         file.SetLength(size);
+        if(size>=MB)temporarySamples.Add(path);
     }
     static void Core()
     {
@@ -259,6 +261,7 @@ class Checks
             using(var file=File.Create(full))
             {
                 file.SetLength(n); if(n!=0)file.WriteByte(value);
+                if(n>=MB)temporarySamples.Add(full);
             }
             File.SetLastWriteTimeUtc(full,DateTime.UtcNow.AddDays(-55));
         }
@@ -310,6 +313,96 @@ class Checks
         lab.Scan(dir,progress,default);
     }
 
+    sealed class FakeJournal:IChanges
+    {
+        public long Id=55;
+        public HashSet<string>? Changes=[];
+        public string Mode=>"USN";
+        public JournalPoint? Current(string scope)=>new(12,13,Id,10);
+        public HashSet<string>? Since(string scope,JournalPoint before,JournalPoint now,CancellationToken token)=>Changes;
+    }
+    static void FastChecks()
+    {
+        var meter=new IoMeter();
+        Check(IoMeter.Read([System.Diagnostics.Process.GetCurrentProcess()]).Single().Id==Environment.ProcessId,"Windows IO counters for test process");
+        Check(meter.Update([new(1,"a",1,1000)],1).Count==0&&
+            meter.Update([new(1,"a",1,3000)],3).Single().Speed==1000&&
+            meter.Update([new(1,"b",2,5500)],5).Count==0,"Process rate and PID reuse");
+        var data=Path.Combine(work,"fast-db");
+        var feed=new FakeJournal();
+        var store=new Storage(data){Journal=feed};
+        root=Path.Combine(work,"fast-scope");
+        store.History();
+        Sample(@"A\alpha.dat",100);Sample(@"B\sub\beta.bin",201);Sample("untouched",12);
+        var capture=new Capture(_=>{});
+        Snapshot Go(bool full=false)
+        {
+            store.Scan(root,capture,default,full);
+            return store.History()[0];
+        }
+        var a=Go();
+        var b=Go();
+        Check(a.Method==""&&b.Method=="USN"&&store.Read(b,a,false,default).Count(Change.All)==0,"Unchanged blocks reused");
+        File.Move(Path.Combine(root,@"A\alpha.dat"),Path.Combine(root,@"B\sub\renamed.dat"));
+        Sample(@"B\sub\beta.bin",440);Sample(@"A\new",77);
+        feed.Changes=["A",@"B\sub"];
+        var c=Go();
+        var diff=store.Read(c,b,false,default);
+        Check(c.Method=="USN"&&c.Bytes==629&&c.Files==4&&c.Folders==3,"Incremental file merge");
+        Check(diff.Count(Change.Moved)==1&&diff.Rows(Change.Moved)[0].OldPath==@"A\alpha.dat"&&diff.Count(Change.Added)==1&&
+            diff.Count(Change.Removed)==0,"Move with size and precise dates");
+        Check(diff.Growth(100).Single().Bytes==239&&diff.Growth(250).Count==0,"Folder spike threshold excludes moves");
+        var d=Go(true);
+        Check(d.Method==""&&store.Catalog(c,default).SequenceEqual(store.Catalog(d,default))&&
+            store.Read(d,c,true,default).Count(Change.All)==0,"Incremental files and ancestor sizes match full scan");
+        feed.Id++;
+        Check(Go().Method=="","Changed journal forces full scan");
+        feed.Changes=["A"];
+        Sample(@"A\newdir\add",100);
+        Check(Go().Method=="","Directory topology fallback");
+        feed.Changes=null;
+        Check(Go().Method=="","Unavailable journal fallback");
+        feed.Changes=[];
+        using var cancel=new CancellationTokenSource();
+        int n=store.History().Count;
+        try{store.Scan(root,new Capture(_=>cancel.Cancel()),cancel.Token);}catch(OperationCanceledException){}
+        Check(store.History().Count==n,"Cancelled incremental scan rolls back");
+        var ambiguous=new Results();
+        var matcher=new Relocations(ambiguous,root);
+        matcher.Accept(new("a",10,null),50,60);
+        matcher.Accept(new("b",null,10),50,60);
+        matcher.Accept(new("c",null,10),50,60);
+        matcher.Finish(default);
+        Check(ambiguous.Count(Change.Moved)==0&&ambiguous.Count(Change.All)==3,"Ambiguous matches not paired");
+        var bytes=new byte[72];
+        BitConverter.GetBytes(64).CopyTo(bytes,8);bytes[12]=2;bytes[16]=10;bytes[24]=11;
+        bool visited=false;
+        Check(NtfsChanges.Parse(bytes,72,100,(file,parent,_,_)=>visited=file==10&&parent==11)&&visited
+            &&!NtfsChanges.Parse(bytes,68,100,(_,_,_,_)=>true),"USN v2 layout and truncation");
+        Console.WriteLine("Journal cursor available for test root: "+(new NtfsChanges().Current(root)!=null));
+        using(var actual=FolderFeed.Start(root))
+        {
+            if(actual!=null)
+            {
+                var store2=new Storage(data){SessionFeed=actual};
+                store2.Scan(root,capture,default);
+                var start=actual.Current(root)!;
+                File.AppendAllText(Path.Combine(root,@"B\sub\beta.bin"),"extended");
+                bool eventSeen=SpinWait.SpinUntil(()=>actual.Since(root,start,start,default)?.Count>0,3000);
+                store2.Scan(root,capture,default);
+                var snap=store2.History()[0];
+                Console.WriteLine($"Notification {eventSeen}, bytes {snap.Bytes}, method {snap.Method}");
+                Check(eventSeen&&snap.Bytes==737&&snap.Method=="сеанс","Live NTFS directory notifications");
+            }
+        }
+        using var db=new SqliteConnection("Data Source="+Path.Combine(data,"history.sqlite3")+";Pooling=False");
+        db.Open();
+        Storage.SetPageLimit(db,store.DatabaseBytes);
+        bool refused=false;
+        try{using var fill=db.CreateCommand();fill.CommandText="INSERT INTO blocks VALUES(900,1,1,'a','z',zeroblob(1048576))";fill.ExecuteNonQuery();}
+        catch(SqliteException ex) when(ex.SqliteErrorCode==13){refused=true;}
+        Check(refused&&store.Read(c,b,false,default).Count(Change.Moved)==1,"Page budget rejects growth and preserves history");
+    }
     static void WatchUI()
     {
         root=Path.Combine(work,"gaming");
@@ -375,15 +468,41 @@ class Checks
         monitor.LogCleanup(root,true,2,12*MB,10*MB);
         monitor.LogCleanup(root,false,3,7*MB,0);
         List<string> alerts=[];
+        int turn=0;
+        List<Counter> ReadCounters()
+        {
+            ulong i=(ulong)Interlocked.Increment(ref turn);
+            return [new(41,"Premiere Pro",1,i*36*MB),new(245,"Steam",2,i*20*MB),
+                new(720,"Telegram",3,i*8*MB),new(818,"OneDrive",4,i*MB),new(914,"Diskly",5,i*97154)];
+        }
         window=new MainWindow(monitor,Demo){WindowStartupLocation=WindowStartupLocation.Manual,Left=-4300,Top=0,ShowInTaskbar=false,
-            DiskKind=x=>x==@"S:\"?"HDD":"SSD",Notify=(t,m)=>alerts.Add(t)};
+            SampleIo=ReadCounters,DiskKind=x=>x==@"S:\"?"HDD":"SSD",Notify=(t,m)=>alerts.Add(t)};
         window.Show();
-        Check(window.Title=="Diskly","Window title only contains the product name");
         Wait(()=>Find<DockPanel>("ResultsView").IsVisible);
         Find<RadioButton>("Pulse").IsChecked=true;
         Wait(()=>Find<ListBox>("SourcesList").Items.Count>=5);
         Check(Find<TextBlock>("Forecast").Text.Contains("24"),"Trend dashboard");
         Screenshot("monitor");
+        Find<RadioButton>("ActivityTab").IsChecked=true;
+        Wait(()=>Find<ListBox>("Writers").Items.Count==5&&Find<ListBox>("GrowthRows").Items.Count==4);
+        Screenshot("activity");
+        Check(Find<ListBox>("Writers").Items[0] is WriterRate {Name:"Premiere Pro"},"Process ranking and growing folders");
+        Find<RadioButton>("Log").IsChecked=true;
+        Find<DatePicker>("TravelDate").SelectedDate=DateTime.Today.AddDays(-4);
+        Find<ComboBox>("Budget").SelectedIndex=3;
+        Check(monitor.LimitBytes==GB && Find<TextBlock>("TravelHint").Text.Contains("#3 "),"Date picker and history limit");
+        Screenshot("travel");
+        var datePicker=Find<DatePicker>("TravelDate");
+        datePicker.IsDropDownOpen=true;
+        Wait(()=>datePicker.IsDropDownOpen);
+        datePicker.IsDropDownOpen=false;
+        Check(MainWindow.AtDate(snapshots,root,DateTime.Today.AddDays(-12))==null,"Travel never substitutes a future snapshot");
+        Press("TravelDiff");
+        Wait(()=>Find<DockPanel>("ResultsView").IsVisible);
+        Check(Find<ComboBox>("Earlier").SelectedItem!.ToString()!.StartsWith("#3 ")&&Find<ComboBox>("Later").SelectedItem!.ToString()!.StartsWith("#7 "),"Travel compares selected date to latest");
+        Find<RadioButton>("Pulse").IsChecked=true;
+        Find<RadioButton>("FlowTab").IsChecked=true;
+        Wait(()=>Find<ListBox>("SourcesList").Items.Count>=5);
         Press("GoCompare");
         Wait(()=>Find<DockPanel>("ResultsView").IsVisible);
         Check(Find<ListBox>("Rows").Items.Count==5,"Jump to compared files");
@@ -406,6 +525,11 @@ class Checks
         Check(window.Monitoring&&alerts.Count==1,"Threshold notification");
         Screenshot("monitor-small");
         Check(Find<RadioButton>("Clean").IsVisible && Find<StackPanel>("Navigation").ActualWidth>=Find<StackPanel>("Navigation").DesiredSize.Width-1,"Navigation fits compact window");
+        Find<RadioButton>("ActivityTab").IsChecked=true;
+        Wait(()=>Find<ListBox>("Writers").Items.Count==5);
+        Screenshot("activity-small");
+        Press("Theme");Screenshot("activity-light");Press("Theme");
+        Find<RadioButton>("FlowTab").IsChecked=true;
         var task=window.WatchTick(true);
         Wait(()=>task.IsCompleted);
         task.GetAwaiter().GetResult();
@@ -477,6 +601,68 @@ class Checks
         }
     }
 
+    // Two virtual snapshots for the README. No files are created on the illustrated drive.
+    static void ReadmeExample()
+    {
+        const long GB=1L<<30;
+        work=Path.GetFullPath(Path.Combine("test-data",Guid.NewGuid().ToString("N")));
+        Console.WriteLine(work);
+        var demo=new Storage(work);
+        demo.History();
+        using(var sql=new SqliteConnection("Data Source="+Path.Combine(work,"history.sqlite3")+";Pooling=False"))
+        {
+            sql.Open();
+            for(int i=1;i<=2;i++)
+            {
+                var files=new Dictionary<string,long>
+                {
+                    [@"Видео\Экспорт\Фильм.mkv"]=i==1?2:13,
+                    [@"Загрузки\Редактор.msi"]=i==1?4:3,
+                    [@"Библиотека\Материалы.vhdx"]=424
+                };
+                if(i==1)files[@"Архивы\Старый проект.zip"]=2;
+                else files[@"Steam\steamapps\common\Orbital\world.pak"]=16;
+                var folders=new Dictionary<string,long>();
+                foreach(var (name,amount) in files)
+                    for(var dir=Path.GetDirectoryName(name);!string.IsNullOrEmpty(dir);dir=Path.GetDirectoryName(dir))
+                        folders[dir]=folders.GetValueOrDefault(dir)+amount;
+                using var cr=sql.CreateCommand();
+                cr.CommandText=@"INSERT INTO scans VALUES($id,'D:\',$stamp,$size,4,$folders,0,0,$free)";
+                cr.Parameters.AddWithValue("$id",i);
+                cr.Parameters.AddWithValue("$stamp",new DateTime(2026,12,23+i,18,0,0,DateTimeKind.Local).ToUniversalTime().Ticks);
+                cr.Parameters.AddWithValue("$size",files.Values.Sum()*GB);
+                cr.Parameters.AddWithValue("$folders",folders.Count);
+                cr.Parameters.AddWithValue("$free",(512-files.Values.Sum())*GB);
+                cr.ExecuteNonQuery();
+                foreach(var (folder,rows) in new[]{(0,files),(1,folders)})
+                    foreach(var (name,amount) in rows)
+                    {
+                        using var cmd=sql.CreateCommand();
+                        cmd.CommandText="INSERT INTO items VALUES($id,$dir,$path,$size)";
+                        cmd.Parameters.AddWithValue("$id",i);
+                        cmd.Parameters.AddWithValue("$dir",folder);
+                        cmd.Parameters.AddWithValue("$path",name);
+                        cmd.Parameters.AddWithValue("$size",amount*GB);
+                        cmd.ExecuteNonQuery();
+                    }
+            }
+        }
+        var app=new App();
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
+        app.InitializeComponent();
+        app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
+        window=new MainWindow(demo,()=>[new Volume(@"D:\","Проекты",512*GB,56*GB)])
+        {WindowStartupLocation=WindowStartupLocation.Manual,Left=-4200,Top=0,ShowInTaskbar=false,Height=820};
+        window.Show();
+        Wait(()=>Find<DockPanel>("ResultsView").IsVisible);
+        Find<RadioButton>("Compare").IsChecked=true;
+        Wait(()=>Find<DockPanel>("ResultsView").IsVisible);
+        Check(Find<ListBox>("Rows").Items.Cast<Entry>().Sum(e=>e.Difference)==24*GB,"README example matches the total");
+        Screenshot("compare");
+        window.Close();
+        app.Shutdown();
+    }
+
     static void UI(bool watchOnly=false)
     {
         var app = new App();
@@ -494,6 +680,7 @@ class Checks
         window.Show();
         Wait(() => Find<Grid>("Empty").Visibility == Visibility.Collapsed && Find<DockPanel>("ResultsView").IsVisible);
         Screenshot("overview");
+        Check(window.Title=="Diskly","Window title only contains the product name");
         Check(Find<ListBox>("Rows").Items.Count == 6,"WPF overview results");
         var table = Find<ListBox>("Rows");
         void ToggleTop(bool on) {
@@ -666,6 +853,7 @@ class Checks
         Screenshot("review");
         window.Close();
         CleanUI(Demo);
+        FastChecks();
         WatchUI();
         app.Shutdown();
     }
@@ -675,10 +863,12 @@ class Checks
     {
         try
         {
+            if (args is ["--readme"]){ReadmeExample();return 0;}
             if (args is ["--watch-only"])
             {
                 work=Path.GetFullPath(Path.Combine("test-data",Guid.NewGuid().ToString("N")));
                 Console.WriteLine(work);
+                FastChecks();
                 UI(watchOnly:true);
                 return 0;
             }
@@ -703,9 +893,17 @@ class Checks
             work = Path.GetFullPath(args[0]);
             root = Path.Combine(work,"scope");
             if (!Directory.Exists(Path.Combine(root,"junction")) || Directory.GetFiles(root).Length > 0) return 2;
-            Core();
-            CleanupTests();
-            UI();
+            try
+            {
+                Core();
+                CleanupTests();
+                UI();
+            }
+            finally
+            {
+                foreach(string file in temporarySamples)File.Delete(file);
+            }
+            Check(!temporarySamples.Any(File.Exists),"Large temporary samples removed");
             Console.WriteLine(work);
             return 0;
         }

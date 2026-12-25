@@ -150,10 +150,11 @@ public sealed partial class Results
     {
         get
         {
-            if (added == 0 && freed == 0) return "Размеры доступных файлов не изменились.";
+            string moves=Count(Change.Moved)>0?$"Возможных перемещений: {Count(Change.Moved)}   ·   ":"";
+            if (added == 0 && freed == 0) return moves+"Размеры доступных файлов не изменились.";
             var leaders = deltas.Where(x => x.Value != 0).OrderByDescending(x => Math.Abs(x.Value)).Take(3)
                 .Select(x => $"{x.Key}  {Display.Delta(x.Value)}");
-            return $"Прирост {Display.Size(added)}   ·   Освобождено {Display.Size(freed)}      " + string.Join("    /    ",leaders);
+            return moves+$"Прирост {Display.Size(added)}   ·   Освобождено {Display.Size(freed)}      " + string.Join("    /    ",leaders);
         }
     }
 }
