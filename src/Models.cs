@@ -80,7 +80,7 @@ public record Entry(string Relative, long? Before, long? After)
     public double Percent { get; set; }
 }
 
-public sealed class Results
+public sealed partial class Results
 {
     public const int Limit = 200;
     readonly PriorityQueue<Entry, long>[] groups = [new(), new(), new(), new(), new()];

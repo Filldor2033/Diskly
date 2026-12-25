@@ -4,7 +4,7 @@ using System.Security;
 
 namespace Diskly;
 
-public sealed class Storage(string folder)
+public sealed partial class Storage(string folder)
 {
     readonly string data = Path.GetFullPath(folder);
     public bool LightTheme()
@@ -52,6 +52,9 @@ public sealed class Storage(string folder)
                 PRIMARY KEY(scan,folder,path)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS skips (
                 scan INTEGER, path TEXT, reason TEXT, PRIMARY KEY(scan,path)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS blocks (
+                scan INTEGER, folder INTEGER, seq INTEGER, first TEXT, last TEXT, payload BLOB NOT NULL,
+                PRIMARY KEY(scan,folder,seq)) WITHOUT ROWID;
             SELECT * FROM scans ORDER BY id DESC;
             """);
         using var r = cmd.ExecuteReader();
@@ -86,14 +89,27 @@ public sealed class Storage(string folder)
         string root = Normalize(target);
         if (Paths.Equals(root, data) || root.StartsWith(data + "\\", StringComparison.OrdinalIgnoreCase))
             throw new IOException("В этой папке Diskly хранит снимки. Выберите другую область.");
+        long? free = null;
+        try { free = new DriveInfo(root).TotalFreeSpace; }
+        catch (Exception ex) when (AccessError(ex)) { }
+        using var scratch = new Scratch(data);
         using var db = Open();
+        using (var setup = Command(db, """
+            ATTACH DATABASE $file AS scratch;
+            CREATE TABLE scratch.pending (folder INTEGER, path TEXT, bytes INTEGER, modified INTEGER,
+                PRIMARY KEY(folder,path)) WITHOUT ROWID;
+            """))
+        {
+            setup.Parameters.AddWithValue("$file",scratch.FileName);
+            setup.ExecuteNonQuery();
+        }
         using var tx = db.BeginTransaction();
         using var begin = Command(db, "INSERT INTO scans(root,stamp) VALUES($root,$time); SELECT last_insert_rowid();", tx);
         begin.Parameters.AddWithValue("$root", root);
         begin.Parameters.AddWithValue("$time", DateTime.UtcNow.Ticks);
         long id = (long)begin.ExecuteScalar()!;
-        using var write = Command(db, "INSERT INTO items VALUES($id,$dir,$path,$size)", tx);
-        write.Parameters.AddWithValue("$id", id);
+        using var write = Command(db, "INSERT INTO scratch.pending VALUES($dir,$path,$size,$day)", tx);
+        var day = write.Parameters.Add("$day", SqliteType.Integer);
         var type = write.Parameters.Add("$dir", SqliteType.Integer);
         var path = write.Parameters.Add("$path", SqliteType.Text);
         var size = write.Parameters.Add("$size", SqliteType.Integer);
@@ -101,8 +117,9 @@ public sealed class Storage(string folder)
         long bytes = 0, files = 0, folders = 0, missed = 0, links = 0;
         var timer = Stopwatch.StartNew();
         int prefix = root.Length + (Path.EndsInDirectorySeparator(root) ? 0 : 1);
-        void Record(string full, bool directory, long length)
+        void Record(string full, bool directory, long length, int modified = 0)
         {
+            day.Value = modified;
             type.Value = directory ? 1 : 0;
             path.Value = full[prefix..];
             size.Value = length;
@@ -160,7 +177,7 @@ public sealed class Storage(string folder)
                     else
                     {
                         long length = ((FileInfo)item).Length;
-                        Record(item.FullName, false, length);
+                        Record(item.FullName, false, length, (int)(item.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerDay));
                         frame.Bytes += length;
                         bytes += length;
                         files++;
@@ -172,9 +189,12 @@ public sealed class Storage(string folder)
         finally { foreach (var frame in stack) frame.Dispose(); }
 
         progress.Report(new(root, files, folders, bytes, missed, links));
-        long? free = null;
-        try { free = new DriveInfo(root).TotalFreeSpace; }
-        catch (Exception ex) when (AccessError(ex)) { }
+        token.ThrowIfCancellationRequested();
+        foreach (bool dirs in new[] { false, true })
+        {
+            progress.Report(new(dirs ? "Сохраняем папки…" : "Сжимаем список файлов…", files, folders, bytes, missed, links));
+            Pack(db, tx, id, dirs, Unpacked(db, tx, id, dirs, true, token),token);
+        }
         using var end = Command(db, """
             UPDATE scans SET bytes=$bytes,files=$files,folders=$folders,missed=$missed,links=$links,free=$free
             WHERE id=$id
@@ -237,35 +257,34 @@ public sealed class Storage(string folder)
             using var sr = skips.ExecuteReader();
             while (sr.Read()) { token.ThrowIfCancellationRequested(); excluded.Add(sr.GetString(0)); }
         }
-        const string diff = """
-            SELECT b.path,a.bytes,b.bytes FROM items b LEFT JOIN items a
-                ON a.scan=$a AND a.folder=$folder AND a.path=b.path
-            WHERE b.scan=$b AND b.folder=$folder AND (a.bytes IS NULL OR a.bytes<>b.bytes)
-            UNION ALL
-            SELECT a.path,a.bytes,NULL FROM items a
-            WHERE a.scan=$a AND a.folder=$folder AND NOT EXISTS
-                (SELECT 1 FROM items b WHERE b.scan=$b AND b.folder=$folder AND b.path=a.path)
-            """;
-        const string top = "SELECT path,NULL,bytes FROM items WHERE scan=$b AND folder=$folder";
-        using var cmd = Command(db, previous == null ? top : diff);
-        if (previous != null) cmd.Parameters.AddWithValue("$a", previous.Id);
-        cmd.Parameters.AddWithValue("$b", current.Id);
-        cmd.Parameters.AddWithValue("$folder", folders ? 1 : 0);
-        Results results = new();
-        token.ThrowIfCancellationRequested();
-        using var interrupt = token.Register(() => SQLitePCL.raw.sqlite3_interrupt(db.Handle!));
-        try
+        var results = new Results();
+        var rows = Entries(db, current, folders, token);
+        if (previous == null)
         {
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
-            {
-                token.ThrowIfCancellationRequested();
-                string path = r.GetString(0);
-                if (excluded.Contains(path, folders)) continue;
-                results.Add(new(path, r.IsDBNull(1) ? null : r.GetInt64(1), r.IsDBNull(2) ? null : r.GetInt64(2)), previous != null);
-            }
+            foreach (var item in rows) results.Add(new(item.Path,null,item.Bytes), false);
+            return results;
         }
-        catch (SqliteException) when (token.IsCancellationRequested) { throw new OperationCanceledException(token); }
+
+        // Both readers follow SQLite's UTF-8 binary ordering. Merge with bounded memory.
+        using var a = Entries(db, previous, folders, token).GetEnumerator();
+        using var b = rows.GetEnumerator();
+        bool left = a.MoveNext(), right = b.MoveNext();
+        while (left || right)
+        {
+            int order = !left ? 1 : !right ? -1 : PathOrder(a.Current.Path,b.Current.Path);
+            if (order != 0 || a.Current.Bytes != b.Current.Bytes)
+            {
+                string key = order > 0 ? b.Current.Path : a.Current.Path;
+                if (!excluded.Contains(key, folders))
+                {
+                    Entry entry = new(key, order > 0 ? null : a.Current.Bytes, order < 0 ? null : b.Current.Bytes);
+                    results.Add(entry, true);
+                    if (!folders) results.Track(current.Root,entry);
+                }
+            }
+            if (order <= 0) left = a.MoveNext();
+            if (order >= 0) right = b.MoveNext();
+        }
         return results;
     }
 }

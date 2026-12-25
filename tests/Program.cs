@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Data.Sqlite;
 
 class Checks
 {
@@ -82,6 +83,68 @@ class Checks
         Check(refused, "Reject different roots");
         db.Scan(root, capture, default);
         Check(db.Read(db.History()[0],second,false,default).Count(Change.All) == 0,"Unchanged scan");
+        Check(diff.Insight.Contains("Игры") && diff.Insight.Contains("+20 МБ"),"Category change summary");
+        var catalog = db.Analyze(second,default);
+        Check(catalog.Bytes == second.Bytes && catalog.Categories.First().Label == "Игры","Categories account for all files");
+        Check(db.Children(second,"",default).Bytes == second.Bytes &&
+            db.Children(second,@"Данные\Архив",default).Bytes == MB,"Tree without double counting");
+        StorageTest();
+    }
+
+    static void StorageTest()
+    {
+        string location = Path.Combine(work,"archive");
+        var store = new Storage(location);
+        store.History();
+        using (var sql = new SqliteConnection($"Data Source={location}\\history.sqlite3;Pooling=False"))
+        {
+            sql.Open();
+            using var cmd = sql.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO scans VALUES(1,'T:\',638990000000000000,12956913984,12000,0,0,0,85899345920);
+                WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<12000)
+                INSERT INTO items SELECT 1,0,'Архив проектов и документов '||i||'.zip',
+                    CASE WHEN i=1 THEN 12884901888 ELSE 6000 END FROM seq;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        var legacy = store.History().Single();
+        long before = store.DatabaseBytes;
+        var output = new Progress<string>();
+        var old = store.Read(legacy,null,false,default);
+        bool stopped = false;
+        try { store.Optimize(output,new CancellationToken(true)); } catch (OperationCanceledException) { stopped = true; }
+        Check(stopped && store.Read(legacy,null,false,default).Count(Change.All) == 12000,"Cancelled migration retains every row");
+        store.Optimize(output,default);
+        var packed = store.Read(legacy,null,false,default);
+        Check(store.DatabaseBytes < before / 2 && packed.Count(Change.All) == 12000 &&
+            packed.Rows(Change.All)[0].Size == "12 ГБ" && old.Rows(Change.All)[0].Name == packed.Rows(Change.All)[0].Name,"Legacy migration, many blocks and compaction");
+        store.DeleteSnapshot(legacy);
+        store.Optimize(output,default);
+        Check(store.History().Count == 0,"Delete only selected snapshot");
+        var sample = Path.Combine(work,"rules");
+        foreach (var name in new[]{@"src\__pycache__\file.pyc",@"src\obj\Release\x.cache",@"Temp\a.tmp",@"Downloads\unfinished.crdownload",
+            @"Windows\Temp\system.tmp",@"Downloads\document.pdf",@"Temp\recent.tmp",@"Downloads\setup.msi"})
+        {
+            string path = Path.Combine(sample,name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path,"sample");
+            if (!name.Contains("recent")) File.SetLastWriteTimeUtc(path,DateTime.UtcNow.AddDays(-50));
+        }
+        store.Scan(sample,new Capture(_=>{}),default);
+        var info = store.Analyze(store.History().Single(),default);
+        Check(info.Rebuilt.Count == 2 && info.Review.Count == 3 && info.Review.Rows.All(x=>x.Age >= 30 && x.Reason != ""),"Review separates generated caches from uncertain candidates");
+        Check(Directory.GetFiles(sample,"*",SearchOption.AllDirectories).Length == 8,"Analysis leaves every file untouched");
+    }
+
+    static IEnumerable<TextBlock> Labels(DependencyObject parent)
+    {
+        for (int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent,i);
+            if (child is TextBlock label) yield return label;
+            foreach (var nested in Labels(child)) yield return nested;
+        }
     }
 
     static T Find<T>(string name) where T: FrameworkElement => (T)window.FindName(name);
@@ -159,6 +222,38 @@ class Checks
         Wait(() => Find<Grid>("Empty").Visibility == Visibility.Collapsed && Find<DockPanel>("ResultsView").IsVisible);
         Screenshot("overview");
         Check(Find<ListBox>("Rows").Items.Count == 6,"WPF overview results");
+        var table = Find<ListBox>("Rows");
+        var original = table.ItemsSource;
+        table.ItemsSource = new[] {new Entry("video.mkv",null,123*GB)};
+        window.Opacity = 0;
+        Press("Maximize");
+        Wait(() => window.WindowState == WindowState.Maximized);
+        Press("Maximize");
+        Wait(() => window.WindowState == WindowState.Normal && table.ActualWidth <= 1100);
+        window.UpdateLayout();
+        var size = Labels(table).First(t => t.Name == "SizeValue" && t.IsVisible);
+        double x = size.TranslatePoint(new Point(),table).X;
+        Check(size.Text == "123 ГБ" && x > 0 && x + size.ActualWidth <= table.ActualWidth && size.ActualWidth > 75,
+            "Full size remains visible after maximize and restore");
+        table.ItemsSource = original;
+        window.Opacity = 1;
+        Find<RadioButton>("Study").IsChecked = true;
+        Wait(() => Find<Grid>("AnalysisPanel").IsVisible && Find<Canvas>("Mosaic").Children.Count > 0);
+        Screenshot("map");
+        ((Button)Find<Canvas>("Mosaic").Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Wait(() => Find<Grid>("AnalysisPanel").IsVisible && Find<Button>("MapUp").IsEnabled);
+        Check(Find<ListBox>("Findings").Items.Count == 2,"Interactive drill down");
+        Press("MapUp");
+        Wait(() => Find<Grid>("AnalysisPanel").IsVisible && !Find<Button>("MapUp").IsEnabled);
+        Find<RadioButton>("CategoryMode").IsChecked = true;
+        Wait(() => Find<ListBox>("Groups").IsVisible);
+        Screenshot("categories");
+        Check(Find<ListBox>("Groups").Items.Count >= 3,"Category browser");
+        Find<RadioButton>("ReviewMode").IsChecked = true;
+        Wait(() => Find<ListBox>("Groups").Items.Count == 2);
+        Check(Find<ListBox>("Findings").Items.Count == 0,"No false warnings for fresh samples");
+        Find<RadioButton>("Home").IsChecked = true;
+        Wait(() => Find<DockPanel>("ResultsView").IsVisible);
         Find<RadioButton>("FolderView").IsChecked = true;
         Wait(() => Find<DockPanel>("ResultsView").IsVisible);
         Check(Find<ListBox>("Rows").Items.Count == 6,"Folder toggle");
@@ -166,6 +261,7 @@ class Checks
         Find<RadioButton>("Log").IsChecked = true;
         Wait(() => Find<DockPanel>("HistoryView").IsVisible);
         Screenshot("history");
+        Check(Find<Canvas>("Chart").Children.OfType<System.Windows.Shapes.Ellipse>().Count() == 4,"Drive history graph");
         Find<RadioButton>("Compare").IsChecked = true;
         var chooser = Find<ComboBox>("Earlier");
         chooser.IsDropDownOpen = true;
@@ -259,6 +355,16 @@ class Checks
         Wait(() => Find<Button>("Refresh").IsEnabled && Find<DockPanel>("ResultsView").IsVisible);
         Check(((SolidColorBrush)Find<Border>("Frame").Background).Color.R > 200,"Theme restored at startup");
         window.Close();
+        window = new MainWindow(new Storage(Path.Combine(work,"archive")), Demo) { WindowStartupLocation=WindowStartupLocation.Manual, Left=-4200, Top=0, ShowInTaskbar=false };
+        window.Show();
+        Wait(() => Find<DockPanel>("ResultsView").IsVisible);
+        Find<RadioButton>("Study").IsChecked = true;
+        Wait(() => Find<Grid>("AnalysisPanel").IsVisible);
+        Find<RadioButton>("ReviewMode").IsChecked = true;
+        Wait(() => Find<ListBox>("Groups").Items.Count == 2);
+        Find<ListBox>("Groups").SelectedIndex = 1;
+        Screenshot("review");
+        window.Close();
         app.Shutdown();
     }
 
@@ -267,6 +373,19 @@ class Checks
     {
         try
         {
+            if (args.Length == 2 && args[0] == "--compact-copy")
+            {
+                var location = Path.GetFullPath(args[1]);
+                if (!File.Exists(Path.Combine(location,"history.sqlite3")) || Path.GetFileName(location) != "migration-copy")
+                    throw new ArgumentException("Expected a separate migration-copy directory.");
+                var storage = new Storage(location);
+                var original = storage.History();
+                Console.WriteLine($"Before {storage.DatabaseBytes}, scans {original.Count}");
+                storage.Optimize(new Progress<string>(Console.WriteLine),default);
+                Check(storage.History().SequenceEqual(original),"All scan headers retained");
+                Console.WriteLine($"After {storage.DatabaseBytes}");
+                return 0;
+            }
             work = Path.GetFullPath(args[0]);
             root = Path.Combine(work,"scope");
             if (!Directory.Exists(Path.Combine(root,"junction")) || Directory.GetFiles(root).Length > 0) return 2;

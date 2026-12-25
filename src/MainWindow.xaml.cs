@@ -84,7 +84,7 @@ public partial class MainWindow : Window
 
     void Lock(bool busy)
     {
-        Pager.IsEnabled = Navigation.IsEnabled = Overview.IsEnabled = Refresh.IsEnabled = Comparison.IsEnabled = !busy;
+        Pager.IsEnabled = StudySnapshot.IsEnabled = Navigation.IsEnabled = Overview.IsEnabled = Refresh.IsEnabled = Comparison.IsEnabled = !busy;
     }
 
     void PickDisk(object sender, RoutedEventArgs e) => SetScope(((Volume)((RadioButton)sender).DataContext).Root);
@@ -121,6 +121,7 @@ public partial class MainWindow : Window
 
     void EmptyState(string title, string text)
     {
+        AnalysisPanel.Visibility = Visibility.Collapsed;
         ResultsView.Visibility = HistoryView.Visibility = Working.Visibility = Visibility.Collapsed;
         Empty.Visibility = Visibility.Visible;
         EmptyTitle.Text = title;
@@ -132,16 +133,22 @@ public partial class MainWindow : Window
     {
         if (!ready || closing) return;
         active?.Cancel();
-        Notice.Visibility = ResultsView.Visibility = HistoryView.Visibility = Working.Visibility =
+        StudySnapshot.Visibility = AnalysisPanel.Visibility = Notice.Visibility = ResultsView.Visibility = HistoryView.Visibility = Working.Visibility =
             Empty.Visibility = Comparison.Visibility = Totals.Visibility = Visibility.Collapsed;
         Overview.Visibility = Show(Home.IsChecked == true);
         Pager.Visibility = Show(Home.IsChecked == true && volumes.Count > 1);
         baseline = null;
-        if (Log.IsChecked == true)
+        if (Studying) RenderStudy();
+        else if (Log.IsChecked == true)
         {
             Heading.Text = "История снимков";
-            if (history.Count == 0) EmptyState("Снимков пока нет", "Выберите диск или папку в обзоре и запустите сканирование.");
-            else HistoryView.Visibility = Visibility.Visible;
+            HistoryView.Visibility = Visibility.Visible;
+            PrepareHistory();
+            if (history.Count == 0)
+            {
+                Chart.Children.Clear();
+                ChartNote.Text = "Снимков пока нет. Для создания снимка запустите сканирование в обзоре.";
+            }
         }
         else if (Comparing)
         {
@@ -271,6 +278,7 @@ public partial class MainWindow : Window
 
     void Busy(string title, bool cancel)
     {
+        AnalysisPanel.Visibility = Visibility.Collapsed;
         Empty.Visibility = ResultsView.Visibility = HistoryView.Visibility = Notice.Visibility = Visibility.Collapsed;
         Working.Visibility = Visibility.Visible;
         Job.Text = title;
@@ -293,6 +301,8 @@ public partial class MainWindow : Window
             var loaded = await Task.Run(() => store.Read(current, first, dirs, cts.Token));
             if (cts.IsCancellationRequested) return;
             results = loaded;
+            InsightBar.Visibility = Show(first != null && !dirs);
+            InsightLine.Text = first != null && !dirs ? loaded.Insight : "";
             Working.Visibility = Visibility.Collapsed;
             ResultsView.Visibility = Visibility.Visible;
             StatusLabel.Visibility = WasLabel.Visibility = NowLabel.Visibility = Filter.Visibility = Show(Comparing);
@@ -379,7 +389,7 @@ public partial class MainWindow : Window
     {
         closing = true;
         active?.Cancel();
-        e.Cancel = scanning;
+        e.Cancel = scanning || maintaining;
     }
 
     void CopyPath(object sender, RoutedEventArgs e)
