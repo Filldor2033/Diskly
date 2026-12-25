@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -84,6 +85,7 @@ class Checks
     }
 
     static T Find<T>(string name) where T: FrameworkElement => (T)window.FindName(name);
+    static void Press(string name) => Find<Button>(name).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
     static void Wait(Func<bool> done)
     {
         var timer = System.Diagnostics.Stopwatch.StartNew();
@@ -147,7 +149,10 @@ class Checks
         ExportIcon();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         const long GB = 1024L * MB;
-        List<Volume> Demo() => [new(@"C:\","Система",512*GB,80*GB),new(@"D:\","Игры",1024*GB,62*GB),new(@"T:\","Проекты",256*GB,144*GB)];
+        List<Volume> all = [new(@"C:\","Система",512*GB,80*GB),new(@"D:\","Игры",1024*GB,62*GB),new(@"T:\","Проекты",256*GB,144*GB),
+            new(@"X:\","Фото",500*GB,422*GB), new(@"Y:\","Резерв",2*1024*GB,601*GB)];
+        int volumeCount = 3;
+        List<Volume> Demo() => all.Take(volumeCount).ToList();
         window = new MainWindow(db, Demo) { WindowStartupLocation=WindowStartupLocation.Manual, Left=-4200, Top=0, ShowInTaskbar=false };
         window.Show();
         Check(window.Title=="Diskly","Window title only contains the product name");
@@ -169,6 +174,10 @@ class Checks
         Find<ComboBox>("Earlier").SelectedIndex = 1;
         Wait(() => Find<DockPanel>("ResultsView").IsVisible);
         Screenshot("compare");
+        Press("Theme");
+        Wait(() => db.LightTheme());
+        Screenshot("compare-light");
+        Press("Theme");
         Check(Find<ListBox>("Rows").Items.Count == 6,"Compare non-adjacent scans");
         Find<ComboBox>("Filter").SelectedIndex = 3;
         Check(Find<ListBox>("Rows").Items.Count == 2,"Filter additions");
@@ -193,10 +202,62 @@ class Checks
         card.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Wait(() => Find<Grid>("Empty").IsVisible);
         Screenshot("empty");
+        Press("Theme");
+        Wait(() => db.LightTheme());
+        Screenshot("light");
+        Check(new Storage(Path.Combine(work,"db")).LightTheme(), "Light preference saved");
+        Press("NextDrive");
+        Wait(() => Find<UniformGrid>("Drives").Children.Count == 3);
+        Check(Find<TextBlock>("Scope").Text == @"D:\","Next disk");
+        Press("PrevDrive");
+        Wait(() => Find<UniformGrid>("Drives").Children.Count == 3);
+        Check(Find<TextBlock>("Scope").Text == @"C:\","Previous disk");
+        volumeCount = 5;
+        Press("Refresh");
+        Wait(() => Find<Button>("Refresh").IsEnabled);
+        Press("PrevDrive");
+        Wait(() => Find<UniformGrid>("Drives").Children.Count == 3);
+        Check(Find<TextBlock>("Scope").Text == @"Y:\","Five drives, wrap around");
+        for (int i = 0; i < 4; i++) Press("NextDrive");
+        Wait(() => Find<UniformGrid>("Drives").Children.Count == 3);
+        Check(Find<TextBlock>("Scope").Text == @"X:\","Rapid cycling to fourth disk");
+        Screenshot("carousel");
+        var viewport = Find<Grid>("Viewport");
+        viewport.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice,0,-120) { RoutedEvent = Mouse.PreviewMouseWheelEvent });
+        Wait(() => Find<UniformGrid>("Drives").Children.Count == 3);
+        Check(Find<TextBlock>("Scope").Text == @"Y:\","Wheel advances carousel");
+        viewport.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window),0,Key.Left)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        Wait(() => Find<UniformGrid>("Drives").Children.Count == 3);
+        Check(Find<TextBlock>("Scope").Text == @"X:\","Keyboard moves back");
+        Press("Theme");
+        volumeCount = 1;
+        Press("Refresh");
+        Wait(() => Find<Button>("Refresh").IsEnabled);
+        Check(!Find<StackPanel>("Pager").IsVisible && Find<TextBlock>("Scope").Text == @"C:\", "One disk after disconnect");
+        Press("Theme");
         window.Width = window.MinWidth;
         window.Height = window.MinHeight;
         Wait(() => window.ActualWidth <= window.MinWidth + 2);
         Screenshot("compact");
+        window.Opacity = 0;
+        Press("Maximize");
+        Wait(() => window.WindowState == WindowState.Maximized);
+        Check(Find<Border>("Frame").CornerRadius.TopLeft == 0,"Maximize without rounded corners");
+        Console.WriteLine($"Window {window.ActualWidth} x {window.ActualHeight} vs work area {SystemParameters.WorkArea}");
+        Check(Math.Abs(window.ActualHeight - SystemParameters.WorkArea.Height) < 2 &&
+            Math.Abs(window.ActualWidth - SystemParameters.WorkArea.Width) < 2, "Maximized window fits working area");
+        Press("Maximize");
+        Wait(() => window.WindowState == WindowState.Normal);
+        Check(Find<Border>("Frame").CornerRadius.TopLeft > 0,"Restore rounding");
+        Press("Minimize");
+        Wait(() => window.WindowState == WindowState.Minimized);
+        Press("Exit");
+        Check(!window.IsVisible,"Minimize and close");
+        window = new MainWindow(db, Demo) { WindowStartupLocation=WindowStartupLocation.Manual, Left=-4200, Top=0, ShowInTaskbar=false };
+        window.Show();
+        Wait(() => Find<Button>("Refresh").IsEnabled && Find<DockPanel>("ResultsView").IsVisible);
+        Check(((SolidColorBrush)Find<Border>("Frame").Background).Color.R > 200,"Theme restored at startup");
         window.Close();
         app.Shutdown();
     }

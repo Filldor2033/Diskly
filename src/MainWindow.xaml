@@ -1,46 +1,52 @@
 <Window x:Class="Diskly.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Diskly"
- Width="1120" Height="810" MinWidth="960" MinHeight="660" WindowStartupLocation="CenterScreen"
- FontFamily="Segoe UI" FontSize="14" Foreground="{StaticResource Ink}" Background="#F4F7FC"
- Icon="{StaticResource Logo}" TextOptions.TextFormattingMode="Display" UseLayoutRounding="True"
- Loaded="Start" Closing="ClosingWindow">
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Diskly"
+ Title="Diskly" Width="1120" Height="790" MinWidth="960" MinHeight="650"
+ WindowStartupLocation="CenterScreen" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+ FontFamily="Segoe UI" FontSize="14" Foreground="{DynamicResource Ink}" Icon="{StaticResource Logo}"
+ UseLayoutRounding="True" Loaded="Start" Closing="ClosingWindow" StateChanged="WindowChanged">
+ <WindowChrome.WindowChrome>
+  <WindowChrome CaptionHeight="56" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+ </WindowChrome.WindowChrome>
  <Window.Resources>
   <Style x:Key="Section" TargetType="TextBlock" BasedOn="{StaticResource Title}"><Setter Property="FontSize" Value="18"/></Style>
   <Style x:Key="Drive" TargetType="RadioButton">
    <Setter Property="Template"><Setter.Value>
     <ControlTemplate TargetType="RadioButton">
-     <Border x:Name="Card" Style="{StaticResource Panel}" Margin="6,3" Padding="17,13" BorderThickness="1.5">
+     <Border x:Name="Card" Style="{StaticResource Panel}" Margin="6,1" Padding="18,15" BorderThickness="1.5">
       <Grid>
-       <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+       <Grid.RowDefinitions><RowDefinition Height="26"/><RowDefinition/><RowDefinition Height="10"/><RowDefinition Height="26"/></Grid.RowDefinitions>
        <DockPanel>
-        <Grid DockPanel.Dock="Right" Width="18" Height="18">
-         <Ellipse x:Name="Circle" Stroke="#D5DFEC" StrokeThickness="1.5"/>
-         <Path x:Name="Tick" Data="M5,9 L8,12 13,6" Stroke="White" StrokeThickness="1.8" Visibility="Hidden"/>
+        <Grid Width="18" Height="18" DockPanel.Dock="Right" Margin="6,0,0,0">
+         <Ellipse x:Name="Circle" Stroke="{DynamicResource Neutral}" StrokeThickness="1.2" Opacity=".7"/>
+         <Viewbox x:Name="Tick" Visibility="Hidden" Width="13" Height="13">
+          <Path Style="{StaticResource Icon}" Data="{StaticResource iCheck}" Stroke="{DynamicResource OnAccent}" StrokeThickness="3"/>
+         </Viewbox>
         </Grid>
-        <Border Background="#EAF1FF" Width="32" Height="32" CornerRadius="9" Margin="0,0,10,0">
-         <Path Stroke="#2B65D9" StrokeLineJoin="Round" StrokeThickness="1.55" HorizontalAlignment="Center" VerticalAlignment="Center"
-          Data="M0,10 L3,2 Q3,1 5,1 H13 Q15,1 15,2 L18,10 M1,9 H17 Q18,9 18,11 V14 Q18,15 16,15 H2 Q0,15 0,14 V11 Q0,9 1,9 M3,12 H5 M7,12 H9"/>
-        </Border>
-        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+        <Viewbox Width="24" Height="24" Margin="0,0,10,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iDisk}" x:Name="DiskInk" Stroke="{DynamicResource Muted}"/></Viewbox>
+        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
        </DockPanel>
-       <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,10">
-        <TextBlock Text="{Binding Available}" FontSize="23" FontWeight="SemiBold"/>
-        <TextBlock Text="свободно" Style="{StaticResource Hint}" Margin="8,5,0,0"/>
-       </StackPanel>
-       <ProgressBar Grid.Row="2" Foreground="{Binding Color}" Value="{Binding Percent,Mode=OneWay}"/>
-       <DockPanel Grid.Row="3" Margin="0,7,0,0">
+       <Grid Grid.Row="1">
+        <StackPanel Orientation="Horizontal">
+         <TextBlock Text="{Binding Available}" Foreground="{DynamicResource Ink}" FontSize="27" FontWeight="SemiBold"/>
+         <TextBlock Text="свободно" Style="{StaticResource Hint}" Margin="9,7,0,0"/>
+        </StackPanel>
+       </Grid>
+       <local:SpaceBar Grid.Row="2" Usage="{Binding Percent}"/>
+       <DockPanel Grid.Row="3" Margin="0,6,0,0">
         <TextBlock Text="{Binding Total}" DockPanel.Dock="Right" Style="{StaticResource Hint}"/>
         <TextBlock Text="{Binding Used}" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis"/>
        </DockPanel>
       </Grid>
      </Border>
      <ControlTemplate.Triggers>
-      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="#92B4FF"/></Trigger>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Neutral}"/></Trigger>
       <Trigger Property="IsChecked" Value="True">
-       <Setter TargetName="Card" Property="Background" Value="#F8FBFF"/>
-       <Setter TargetName="Card" Property="BorderBrush" Value="#3979FF"/>
-       <Setter TargetName="Circle" Property="Stroke" Value="#2869ED"/>
-       <Setter TargetName="Circle" Property="Fill" Value="#2869ED"/>
+       <Setter TargetName="Card" Property="Background" Value="{DynamicResource Selected}"/>
+       <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Blue}"/>
+       <Setter TargetName="Circle" Property="Opacity" Value="1"/>
+       <Setter TargetName="Circle" Property="Fill" Value="{DynamicResource Blue}"/>
+       <Setter TargetName="Circle" Property="Stroke" Value="{DynamicResource Blue}"/>
+       <Setter TargetName="DiskInk" Property="Stroke" Value="{DynamicResource Blue}"/>
        <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
       </Trigger>
      </ControlTemplate.Triggers>
@@ -48,53 +54,71 @@
    </Setter.Value></Setter>
   </Style>
  </Window.Resources>
- <DockPanel Background="#F4F7FC">
-  <Border DockPanel.Dock="Top" Background="White" BorderBrush="{StaticResource Edge}" BorderThickness="0,0,0,1" Padding="30,14">
+ <Border x:Name="Frame" CornerRadius="18" Background="{DynamicResource Base}" BorderThickness="1" BorderBrush="{DynamicResource Edge}">
+ <DockPanel>
+  <Border DockPanel.Dock="Top" x:Name="TopBar" CornerRadius="17,17,0,0" Background="{DynamicResource Header}" BorderBrush="{DynamicResource Edge}" BorderThickness="0,0,0,1" Padding="25,0,11,0" Height="65">
    <DockPanel>
-    <StackPanel Orientation="Horizontal" Margin="0,0,38,0">
-     <Image Source="{StaticResource Logo}" Width="38" Height="36" Stretch="Fill"/>
-     <TextBlock Text="Diskly" FontSize="24" FontWeight="Bold" Margin="10,0,0,1"/>
+    <StackPanel Orientation="Horizontal" Margin="0,0,35,0">
+     <Image Source="{StaticResource Logo}" Width="36" Height="36"/>
+     <TextBlock Text="Diskly" FontSize="23" FontWeight="Bold" Margin="9,0,0,2"/>
     </StackPanel>
-    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-     <TextBlock Style="{StaticResource Glyph}" Text="&#xE72E;" Foreground="#0B9579"/>
-     <TextBlock Text="Локальный анализ" Style="{StaticResource Hint}"/>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
+     <Button x:Name="Theme" Style="{StaticResource Caption}" Click="ThemeClick"><Viewbox Width="20" Height="20" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iSun}" x:Name="ThemeIcon"/></Viewbox></Button>
+     <Border Width="1" Height="20" Margin="10,0" Background="{DynamicResource Edge}"/>
+     <Button x:Name="Minimize" ToolTip="Свернуть" AutomationProperties.Name="Свернуть" Style="{StaticResource Caption}" Click="MinClick"><Viewbox Width="19" Height="19" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iMin}" /></Viewbox></Button>
+     <Button x:Name="Maximize" ToolTip="Развернуть" AutomationProperties.Name="Развернуть" Style="{StaticResource Caption}" Click="MaxClick"><Viewbox Width="17" Height="17" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iMax}" x:Name="MaxIcon"/></Viewbox></Button>
+     <Button x:Name="Exit" ToolTip="Закрыть" AutomationProperties.Name="Закрыть" Click="ExitClick">
+      <Button.Style><Style TargetType="Button" BasedOn="{StaticResource Caption}">
+       <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource Danger}"/><Setter Property="Foreground" Value="White"/></Trigger></Style.Triggers>
+      </Style></Button.Style>
+      <Viewbox Width="19" Height="19" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iClose}" /></Viewbox>
+     </Button>
     </StackPanel>
-    <StackPanel x:Name="Navigation" Orientation="Horizontal">
-     <RadioButton x:Name="Home" IsChecked="True" Checked="Navigate"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE80F;"/><TextBlock Text="Обзор"/></StackPanel></RadioButton>
-     <RadioButton x:Name="Log" Checked="Navigate"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE81C;"/><TextBlock Text="История"/></StackPanel></RadioButton>
-     <RadioButton x:Name="Compare" Checked="Navigate"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8AB;"/><TextBlock Text="Сравнение"/></StackPanel></RadioButton>
+    <StackPanel x:Name="Navigation" Orientation="Horizontal" HorizontalAlignment="Left" WindowChrome.IsHitTestVisibleInChrome="True">
+     <RadioButton x:Name="Home" Style="{StaticResource Nav}" IsChecked="True" Checked="Navigate"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iOverview}" /></Viewbox><TextBlock Text="Обзор"/></StackPanel></RadioButton>
+     <RadioButton x:Name="Log" Style="{StaticResource Nav}" Checked="Navigate"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iHistory}" /></Viewbox><TextBlock Text="История"/></StackPanel></RadioButton>
+     <RadioButton x:Name="Compare" Style="{StaticResource Nav}" Checked="Navigate"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iCompare}" /></Viewbox><TextBlock Text="Сравнение"/></StackPanel></RadioButton>
     </StackPanel>
    </DockPanel>
   </Border>
-  <Grid Margin="30,19,30,22">
+  <Grid Margin="28,20,28,24">
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-   <DockPanel Margin="0,0,0,12">
-    <Button x:Name="Refresh" DockPanel.Dock="Right" Style="{StaticResource Link}" Click="RefreshClick"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE72C;"/><TextBlock Text="Обновить"/></StackPanel></Button>
-    <TextBlock x:Name="Heading" Style="{StaticResource Title}" Text="Локальные диски"/>
+   <DockPanel Margin="0,0,0,14">
+    <Button x:Name="Refresh" DockPanel.Dock="Right" Style="{StaticResource Link}" Foreground="{DynamicResource Muted}" Click="RefreshClick"><StackPanel Orientation="Horizontal"><Viewbox Width="19" Height="19" Margin="0,0,8,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iRefresh}" x:Name="RefreshIcon" RenderTransformOrigin=".5,.5"/></Viewbox><TextBlock Text="Обновить"/></StackPanel></Button>
+    <TextBlock x:Name="Heading" DockPanel.Dock="Left" Style="{StaticResource Title}" Text="Локальные диски"/>
+    <StackPanel x:Name="Pager" Orientation="Horizontal" Margin="16,0,0,0" HorizontalAlignment="Left">
+     <Button x:Name="PrevDrive" Style="{StaticResource Caption}" Width="30" Height="30" Click="PreviousDisk" ToolTip="Предыдущий диск" AutomationProperties.Name="Предыдущий диск"><Viewbox Width="18" Height="18" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iPrev}" /></Viewbox></Button>
+     <TextBlock x:Name="Position" Style="{StaticResource Hint}" FontWeight="SemiBold" Margin="3,0"/>
+     <Button x:Name="NextDrive" Style="{StaticResource Caption}" Width="30" Height="30" Click="NextDisk" ToolTip="Следующий диск" AutomationProperties.Name="Следующий диск"><Viewbox Width="18" Height="18" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iNext}" /></Viewbox></Button>
+    </StackPanel>
    </DockPanel>
-
    <StackPanel x:Name="Overview" Grid.Row="1">
-    <ScrollViewer MaxHeight="159" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="-6,0,-6,0">
-     <UniformGrid x:Name="Drives" Columns="3"/>
-    </ScrollViewer>
-    <Border Style="{StaticResource Panel}" Margin="0,14,0,16" Padding="18,14">
-     <DockPanel>
-      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-       <Button Click="ChooseFolder" x:Name="Choose" Margin="8,0,10,0"><StackPanel Orientation="Horizontal">
-        <Path Data="M1,3 H7 L10,6 H18 V16 H1 Z M1,8 H18" Stroke="#213456" StrokeLineJoin="Round" StrokeThickness="1.5" Margin="0,1,10,0" VerticalAlignment="Center"/><TextBlock Text="Выбрать папку"/>
-       </StackPanel></Button>
-       <Button Click="ScanClick" x:Name="ScanButton" Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal">
-        <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;"/><TextBlock Text="Сканировать"/>
-       </StackPanel></Button>
-      </StackPanel>
+    <Grid x:Name="Viewport" ClipToBounds="True" Height="155" Margin="-6,0" Background="Transparent"
+      PreviewMouseWheel="DriveWheel" PreviewKeyDown="DriveKey" SizeChanged="ViewportChanged">
+     <Canvas><UniformGrid x:Name="Drives" Rows="1" Height="155">
+      <UniformGrid.RenderTransform><TranslateTransform x:Name="Slide"/></UniformGrid.RenderTransform>
+     </UniformGrid></Canvas>
+    </Grid>
+    <DockPanel Margin="0,18,0,20">
+     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+      <Button Click="ChooseFolder" x:Name="Choose" Margin="8,0,10,0" Background="{DynamicResource Button}"><StackPanel Orientation="Horizontal">
+       <Viewbox Width="20" Height="20" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iFolder}" /></Viewbox><TextBlock Text="Выбрать папку"/>
+      </StackPanel></Button>
+      <Button Click="ScanClick" x:Name="ScanButton" Style="{StaticResource Primary}" Padding="21,10"><StackPanel Orientation="Horizontal">
+       <Viewbox Width="21" Height="21" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iScan}" /></Viewbox><TextBlock Text="Сканировать"/>
+      </StackPanel></Button>
+     </StackPanel>
+     <DockPanel VerticalAlignment="Center">
+      <Border Width="42" Height="42" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="11" Margin="0,0,12,0">
+       <Viewbox Width="23" Height="23" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iFolder}" x:Name="ScopeIcon" Stroke="{DynamicResource Blue}"/></Viewbox>
+      </Border>
       <StackPanel VerticalAlignment="Center">
        <TextBlock Style="{StaticResource Hint}" Text="Область сканирования"/>
-       <TextBlock x:Name="Scope" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+       <TextBlock x:Name="Scope" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
       </StackPanel>
      </DockPanel>
-    </Border>
+    </DockPanel>
    </StackPanel>
-
    <StackPanel Grid.Row="1" Visibility="Collapsed" x:Name="Comparison">
     <Border Style="{StaticResource Panel}" Padding="18,14" Margin="0,0,0,14">
      <Grid>
@@ -118,10 +142,10 @@
      </UniformGrid>
     </Border>
    </StackPanel>
-   <Border x:Name="Notice" Grid.Row="2" Background="#FFF4DC" CornerRadius="9" Padding="12,4" Visibility="Collapsed" Margin="0,0,0,10">
+   <Border x:Name="Notice" Grid.Row="2" Background="{DynamicResource Warn}" CornerRadius="9" Padding="12,4" Visibility="Collapsed" Margin="0,0,0,10">
     <DockPanel>
      <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Click="ShowIssues" x:Name="IssueDetails" Content="Подробнее"/>
-     <TextBlock x:Name="Message" TextWrapping="Wrap" Foreground="#825109" FontSize="13"/>
+     <TextBlock x:Name="Message" TextWrapping="Wrap" Foreground="{DynamicResource Warm}" FontSize="13"/>
     </DockPanel>
    </Border>
    <Border Grid.Row="3" Style="{StaticResource Panel}">
@@ -152,8 +176,8 @@
      <DockPanel x:Name="ResultsView" Visibility="Collapsed" Margin="0,0,0,6">
       <DockPanel DockPanel.Dock="Top" Margin="18,12,16,10">
        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-        <RadioButton x:Name="FileView" Content="Файлы" GroupName="Kind" IsChecked="True" Checked="KindChanged" Padding="13,8"/>
-        <RadioButton x:Name="FolderView" Content="Папки" GroupName="Kind" Checked="KindChanged" Padding="13,8"/>
+        <RadioButton x:Name="FileView" GroupName="Kind" IsChecked="True" Checked="KindChanged" Padding="13,8"><StackPanel Orientation="Horizontal"><Viewbox Width="17" Height="17" Margin="0,0,6,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iFile}" /></Viewbox><TextBlock Text="Файлы"/></StackPanel></RadioButton>
+        <RadioButton x:Name="FolderView" GroupName="Kind" Checked="KindChanged" Padding="13,8"><StackPanel Orientation="Horizontal"><Viewbox Width="17" Height="17" Margin="0,0,6,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iFolder}" /></Viewbox><TextBlock Text="Папки"/></StackPanel></RadioButton>
         <ComboBox x:Name="Filter" Margin="12,0,0,0" Width="202" SelectionChanged="FilterChanged" Visibility="Collapsed"/>
        </StackPanel>
        <StackPanel>
@@ -175,7 +199,7 @@
          <Grid ToolTip="{Binding Relative}">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="130"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="125"/><ColumnDefinition Width="26"/></Grid.ColumnDefinitions>
           <DockPanel Margin="0,0,18,0">
-           <TextBlock Foreground="#467BE9" FontSize="21" Margin="0,0,13,0" FontFamily="Segoe MDL2 Assets" Text="{Binding Tag,ElementName=Rows}"/>
+           <local:EntryIcon IsFolder="{Binding IsChecked,ElementName=FolderView}" FileName="{Binding Name}" Width="23" Height="23" Margin="0,0,13,0"/>
            <StackPanel>
             <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
             <TextBlock Style="{StaticResource Hint}" Text="{Binding Relative}" TextTrimming="CharacterEllipsis"/>
@@ -191,11 +215,20 @@
           <Grid Grid.Column="1" Grid.ColumnSpan="4">
            <Grid.Style><Style TargetType="Grid"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsChecked,ElementName=Compare}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Grid.Style>
            <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="125"/></Grid.ColumnDefinitions>
-           <TextBlock Text="{Binding Status}" Foreground="{Binding Color}"/>
+           <Grid.Resources>
+            <Style x:Key="DeltaInk" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+             <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+             <Style.Triggers>
+              <DataTrigger Binding="{Binding Sign}" Value="1"><Setter Property="Foreground" Value="{DynamicResource Increase}"/></DataTrigger>
+              <DataTrigger Binding="{Binding Sign}" Value="-1"><Setter Property="Foreground" Value="{DynamicResource Decrease}"/></DataTrigger>
+             </Style.Triggers>
+            </Style>
+           </Grid.Resources>
+           <TextBlock Text="{Binding Status}" Style="{StaticResource DeltaInk}"/>
            <TextBlock Grid.Column="1" Text="{Binding Previous}"/><TextBlock Grid.Column="2" Text="{Binding Size}"/>
-           <TextBlock Grid.Column="3" Text="{Binding Delta}" FontWeight="SemiBold" Foreground="{Binding Color}"/>
+           <TextBlock Grid.Column="3" Text="{Binding Delta}" FontWeight="SemiBold" Style="{StaticResource DeltaInk}"/>
           </Grid>
-          <Button Grid.Column="5" ToolTip="Скопировать полный путь" Style="{StaticResource Link}" Click="CopyPath" FontFamily="Segoe MDL2 Assets" Content="&#xE8C8;" Padding="5,7"/>
+          <Button Grid.Column="5" ToolTip="Скопировать полный путь" Style="{StaticResource Link}" Click="CopyPath" Foreground="{DynamicResource Muted}" Padding="4,7"><Viewbox Width="18" Height="18" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iCopy}" /></Viewbox></Button>
          </Grid>
         </DataTemplate></ListBox.ItemTemplate>
        </ListBox>
@@ -205,31 +238,28 @@
      <Grid x:Name="Empty" Margin="14">
       <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height=".75*"/></Grid.RowDefinitions>
       <Viewbox MaxHeight="125" VerticalAlignment="Bottom" Margin="0,0,0,12">
-       <Canvas Width="210" Height="128">
-        <Ellipse Width="165" Height="102" Fill="#F1F6FF" Canvas.Top="14" Canvas.Left="21"/>
-        <Ellipse Width="140" Height="9" Fill="#DFEAFE" Canvas.Top="113" Canvas.Left="31"/>
-        <Path Stroke="#9DBFFF" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M23,46 h10 M28,41 v10 M159,14 h8 M163,10 v8"/>
-        <Ellipse Width="7" Height="7" Canvas.Top="80" Canvas.Left="15" Fill="#CFDFFF"/>
-        <Ellipse Width="6" Height="6" Canvas.Top="49" Canvas.Left="184" Fill="#83AFFF"/>
-        <Path Fill="#275FD6" Data="M47,93 L41,36 Q40,28 49,28 H77 L90,39 H134 Q142,39 142,47 V100 H54Z"/>
-        <Path Fill="#C1D8FF" Data="M58,85 V32 Q58,27 63,27 L123,22 Q130,22 130,28 V80Z"/>
-        <Path Fill="White" Stroke="#CFDEFD" StrokeThickness="1.5" Data="M70,80 L77,16 Q78,10 85,11 L140,18 Q146,19 145,26 L137,86Z"/>
-        <Path Data="M89,26 L128,31 M87,36 L117,40" Stroke="#C2D8FF" StrokeThickness="5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-        <Path Data="M40,58 Q39,49 50,49 H148 Q157,49 155,59 L148,104 Q147,112 138,112 H59 Q50,112 49,103Z">
-         <Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint=".3,1"><GradientStop Color="#79A9FF" Offset="0"/><GradientStop Color="#3674F6" Offset="1"/></LinearGradientBrush></Path.Fill>
-        </Path>
-        <Path Data="M155,95 L178,116" Stroke="#193D88" StrokeThickness="11" StrokeEndLineCap="Round"/>
-        <Ellipse Width="53" Height="53" Canvas.Left="112" Canvas.Top="54" Stroke="#21499F" StrokeThickness="6" Fill="#EDF7FF"/>
-        <Path Data="M128,89 V81 M138,89 V70 M148,89 V76" Stroke="#4385FF" StrokeThickness="6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+       <Canvas Width="220" Height="136">
+        <Ellipse Canvas.Left="45" Canvas.Top="4" Width="128" Height="128" Stroke="{DynamicResource Edge}" StrokeDashArray="1,4" StrokeThickness="1.6"/>
+        <Ellipse Canvas.Left="55" Canvas.Top="14" Width="108" Height="108" Fill="{DynamicResource Selected}" Stroke="{DynamicResource Edge}" StrokeThickness="1"/>
+        <Ellipse Canvas.Left="71" Canvas.Top="30" Width="76" Height="76" Stroke="{DynamicResource Blue}" Opacity=".55" StrokeThickness="1"/>
+        <Path Data="M109 68 L109 14 A54 54 0 0 1 158 45 Z" Fill="{DynamicResource Blue}" Opacity=".28"/>
+        <Path Data="M109 68 L158 45" Stroke="{DynamicResource Blue}" StrokeThickness="2.5" StrokeEndLineCap="Round"/>
+        <Ellipse Canvas.Left="95" Canvas.Top="54" Width="28" Height="28" Fill="{DynamicResource Surface}" Stroke="{DynamicResource Blue}" StrokeThickness="2"/>
+        <Ellipse Canvas.Left="104" Canvas.Top="63" Width="10" Height="10" Fill="{DynamicResource Blue}"/>
+        <Path Stroke="{DynamicResource Neutral}" StrokeThickness="1.4" Data="M28,43 H61 L80,63 M180,88 H146 L135,80 M70,105 L88,87" StrokeDashArray="2,2"/>
+        <Border Canvas.Left="9" Canvas.Top="24" Width="40" Height="40" Background="{DynamicResource Base}" CornerRadius="11" BorderThickness="1" BorderBrush="{DynamicResource Edge}"><Viewbox Width="23" Height="23" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iFile}"  Stroke="{DynamicResource Sky}"/></Viewbox></Border>
+        <Border Canvas.Left="158" Canvas.Top="67" Width="48" Height="43" Background="{DynamicResource Base}" CornerRadius="11" BorderThickness="1" BorderBrush="{DynamicResource Edge}"><Viewbox Width="27" Height="27" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iFolder}"  Stroke="{DynamicResource Warm}"/></Viewbox></Border>
+        <Ellipse Canvas.Left="130" Canvas.Top="48" Width="7" Height="7" Fill="{DynamicResource Blue}"/>
+        <Ellipse Canvas.Left="67" Canvas.Top="101" Width="8" Height="8" Fill="{DynamicResource Warm}"/>
        </Canvas>
       </Viewbox>
       <TextBlock x:Name="EmptyTitle" Grid.Row="1" Style="{StaticResource Title}" FontSize="21" HorizontalAlignment="Center"/>
-      <TextBlock x:Name="EmptyText" Grid.Row="2" Foreground="{StaticResource Muted}" TextAlignment="Center" LineHeight="21" TextWrapping="Wrap" MaxWidth="530" Margin="0,7,0,0"/>
+      <TextBlock x:Name="EmptyText" Grid.Row="2" Foreground="{DynamicResource Muted}" TextAlignment="Center" LineHeight="21" TextWrapping="Wrap" MaxWidth="530" Margin="0,7,0,0"/>
       <Button x:Name="GoHome" Content="К обзору" Click="BackHome" Style="{StaticResource Link}" Grid.Row="3" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"/>
      </Grid>
      <StackPanel x:Name="Working" Visibility="Collapsed" VerticalAlignment="Center" MaxWidth="590" Margin="20,0">
       <TextBlock x:Name="Job" Style="{StaticResource Section}" HorizontalAlignment="Center"/>
-      <ProgressBar Height="5" Margin="0,16,0,12" IsIndeterminate="True" Style="{x:Null}" Foreground="#3979FF" BorderThickness="0"/>
+      <ProgressBar Height="5" Margin="0,16,0,12" IsIndeterminate="True" Style="{x:Null}" Foreground="{DynamicResource Blue}" BorderThickness="0"/>
       <TextBlock x:Name="Details" HorizontalAlignment="Center"/>
       <TextBlock x:Name="Location" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" Margin="0,6,0,10"/>
       <Button x:Name="Cancel" Content="Отменить" Click="CancelClick" HorizontalAlignment="Center" Padding="16,7"/>
@@ -238,4 +268,5 @@
    </Border>
   </Grid>
  </DockPanel>
+ </Border>
 </Window>

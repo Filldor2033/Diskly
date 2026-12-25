@@ -7,6 +7,17 @@ namespace Diskly;
 public sealed class Storage(string folder)
 {
     readonly string data = Path.GetFullPath(folder);
+    public bool LightTheme()
+    {
+        try { return File.ReadAllText(Path.Combine(data, "theme.txt")).Trim() == "light"; }
+        catch (Exception ex) when (AccessError(ex)) { return false; }
+    }
+
+    public void SaveTheme(bool light)
+    {
+        Directory.CreateDirectory(data);
+        File.WriteAllText(Path.Combine(data, "theme.txt"), light ? "light" : "dark");
+    }
     static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
     public static bool AccessError(Exception ex) => ex is IOException or UnauthorizedAccessException or SecurityException;
 

@@ -17,7 +17,6 @@ public static class Display
         return n.ToString("0.##", Ru) + " " + Units[i];
     }
     public static string Delta(long n) => (n > 0 ? "+" : n < 0 ? "−" : "") + Size(Math.Abs(n));
-    public static string Tone(long n) => n switch { > 0 => "#C45228", < 0 => "#087E69", _ => "#64748B" };
 }
 
 public record Volume(string Root, string Label, long Capacity, long Free)
@@ -27,7 +26,6 @@ public record Volume(string Root, string Label, long Capacity, long Free)
     public string Used => "Занято " + Display.Size(Capacity - Free);
     public string Total => "из " + Display.Size(Capacity);
     public double Percent => Capacity == 0 ? 0 : (Capacity - Free) * 100d / Capacity;
-    public string Color => Percent >= 90 ? "#E88939" : "#3575F5";
 
     public static List<Volume> Local()
     {
@@ -78,7 +76,7 @@ public record Entry(string Relative, long? Before, long? After)
     public string Previous => Before is long n ? Display.Size(n) : "—";
     public string Size => After is long n ? Display.Size(n) : "—";
     public string Delta => Display.Delta(Difference);
-    public string Color => Display.Tone(Difference);
+    public int Sign => Math.Sign(Difference);
     public double Percent { get; set; }
 }
 

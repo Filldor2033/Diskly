@@ -28,7 +28,9 @@ public partial class MainWindow : Window
     {
         store = storage;
         getDrives = drives;
+        SourceInitialized += (_,_) => ((System.Windows.Interop.HwndSource)PresentationSource.FromVisual(this)).AddHook(WindowMessage);
         InitializeComponent();
+        SetTheme(store.LightTheme());
     }
 
     async void Start(object sender, RoutedEventArgs e)
@@ -53,18 +55,10 @@ public partial class MainWindow : Window
     {
         (history, volumes) = await Task.Run(() => (store.History(), getDrives()));
         if (root == "") root = history.FirstOrDefault()?.Root ?? volumes.FirstOrDefault()?.Root ?? "";
-        Drives.Children.Clear();
-        Drives.Columns = Math.Clamp(volumes.Count, 1, 3);
-        foreach (var volume in volumes)
-        {
-            var card = new RadioButton
-            {
-                DataContext = volume, Style = (Style)FindResource("Drive"), Cursor = System.Windows.Input.Cursors.Hand,
-                GroupName = "Volume", ToolTip = volume.Root
-            };
-            card.Click += PickDisk;
-            Drives.Children.Add(card);
-        }
+        if (root.Length > 0 && SelectedDisk < 0 && Path.GetPathRoot(root) == root && !history.Any(s => s.SameScope(root)))
+            root = volumes.FirstOrDefault()?.Root ?? "";
+        startIndex = Math.Max(0, SelectedDisk);
+        PopulateDrives();
         HistoryList.ItemsSource = history;
         selected = history.FirstOrDefault(s => s.SameScope(root));
         SyncScope();
@@ -72,16 +66,25 @@ public partial class MainWindow : Window
 
     void SyncScope()
     {
+        int index = SelectedDisk;
+        if (index >= 0 && Wrap(index - startIndex) >= visibleCards)
+        {
+            startIndex = index;
+            PopulateDrives();
+        }
         foreach (RadioButton card in Drives.Children)
-            card.IsChecked = StringComparer.OrdinalIgnoreCase.Equals(root, ((Volume)card.DataContext).Root);
+            card.IsChecked = card.Focusable && StringComparer.OrdinalIgnoreCase.Equals(root, ((Volume)card.DataContext).Root);
+        Position.Text = index < 0 ? volumes.Count.ToString() : $"{index + 1} / {volumes.Count}";
+        ScopeIcon.Data = (Geometry)FindResource(Path.GetPathRoot(root) == root ? "iDisk" : "iFolder");
         Scope.Text = root.Length > 0 ? Display.ShortPath(root, 52) : "Выберите папку на локальном диске";
         Scope.ToolTip = root;
-        ScanButton.IsEnabled = root.Length > 0;
+        ScanButton.IsEnabled = root.Length > 0 && volumes.Any(v => StringComparer.OrdinalIgnoreCase.Equals(v.Root,Path.GetPathRoot(root)));
+        ScanButton.ToolTip = ScanButton.IsEnabled ? null : "Подключите диск или выберите другую папку";
     }
 
     void Lock(bool busy)
     {
-        Navigation.IsEnabled = Overview.IsEnabled = Refresh.IsEnabled = Comparison.IsEnabled = !busy;
+        Pager.IsEnabled = Navigation.IsEnabled = Overview.IsEnabled = Refresh.IsEnabled = Comparison.IsEnabled = !busy;
     }
 
     void PickDisk(object sender, RoutedEventArgs e) => SetScope(((Volume)((RadioButton)sender).DataContext).Root);
@@ -132,6 +135,7 @@ public partial class MainWindow : Window
         Notice.Visibility = ResultsView.Visibility = HistoryView.Visibility = Working.Visibility =
             Empty.Visibility = Comparison.Visibility = Totals.Visibility = Visibility.Collapsed;
         Overview.Visibility = Show(Home.IsChecked == true);
+        Pager.Visibility = Show(Home.IsChecked == true && volumes.Count > 1);
         baseline = null;
         if (Log.IsChecked == true)
         {
@@ -235,7 +239,7 @@ public partial class MainWindow : Window
         Sizes.Text = first.Size + "  →  " + selected.Size;
         long change = selected.Bytes - first.Bytes;
         Difference.Text = Display.Delta(change);
-        Difference.Foreground = (Brush)new BrushConverter().ConvertFromString(Display.Tone(change))!;
+        Difference.SetResourceReference(TextBlock.ForegroundProperty,change > 0 ? "Increase" : change < 0 ? "Decrease" : "Muted");
         Available.Text = first.Free is long a && selected.Free is long b ? $"{Display.Size(a)}  →  {Display.Size(b)}" : "Нет данных";
         FreeTitle.Text = "Свободно на всём диске" + (selected.Free - first.Free is long delta ? "  ·  " + Display.Delta(delta) : "");
         LoadRows();
@@ -291,7 +295,6 @@ public partial class MainWindow : Window
             results = loaded;
             Working.Visibility = Visibility.Collapsed;
             ResultsView.Visibility = Visibility.Visible;
-            Rows.Tag = dirs ? "\uE838" : "\uE8A5";
             StatusLabel.Visibility = WasLabel.Visibility = NowLabel.Visibility = Filter.Visibility = Show(Comparing);
             SizeLabel.Text = Comparing ? "Разница" : "Размер";
             ResultHeading.Text = Comparing ? "Что изменилось" : dirs ? "Самые большие папки" : "Самые большие файлы";
@@ -353,6 +356,12 @@ public partial class MainWindow : Window
         active?.Cancel();
         Lock(true);
         Busy("Обновляем данные…", false);
+        if (SystemParameters.ClientAreaAnimation)
+        {
+            var spin = new RotateTransform();
+            RefreshIcon.RenderTransform = spin;
+            spin.BeginAnimation(RotateTransform.AngleProperty, new System.Windows.Media.Animation.DoubleAnimation(0,360,TimeSpan.FromMilliseconds(460)));
+        }
         try { await Reload(); }
         catch (Exception ex) { Error(ex); }
         finally { Lock(false); Render(); }
@@ -391,7 +400,8 @@ public partial class MainWindow : Window
             {
                 Title = "Пропущенные пути · первые 100 на снимок", Owner = this, Width = 760, Height = 410,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Content = new TextBox { Text = text, IsReadOnly = true, Padding = new Thickness(18), FontSize = 14,
+                Background = (Brush)FindResource("Surface"), Foreground = (Brush)FindResource("Ink"),
+                Content = new TextBox { Background = (Brush)FindResource("Surface"), Foreground = (Brush)FindResource("Ink"), Text = text, IsReadOnly = true, Padding = new Thickness(18), FontSize = 14,
                     TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
             }.ShowDialog();
         }
