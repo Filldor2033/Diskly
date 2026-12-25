@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.ComponentModel;
 
 namespace Diskly;
 
@@ -61,7 +62,18 @@ public record ScanProgress(string Path, long Files, long Folders, long Bytes, lo
 
 public enum Change { All, Grew, Shrank, Added, Removed }
 
-public record Entry(string Relative, long? Before, long? After)
+public abstract record SnapshotRow : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public bool Recycled { get; private set; }
+    internal void MarkRecycled()
+    {
+        Recycled = true;
+        PropertyChanged?.Invoke(this,new(nameof(Recycled)));
+    }
+}
+
+public record Entry(string Relative, long? Before, long? After) : SnapshotRow
 {
     public long Difference => (After ?? 0) - (Before ?? 0);
     public long Magnitude => Math.Abs(Difference);

@@ -89,6 +89,37 @@ class Checks
         Check(db.Children(second,"",default).Bytes == second.Bytes &&
             db.Children(second,@"Данные\Архив",default).Bytes == MB,"Tree without double counting");
         StorageTest();
+        RecycleTest(work,false);
+    }
+
+    static void RecycleTest(string area,bool real)
+    {
+        string dir = Directory.CreateDirectory(Path.Combine(area,"recycle-" + Guid.NewGuid().ToString("N"))).FullName;
+        const string name = "Diskly тест корзины.txt";
+        string file = Path.Combine(dir,name);
+        File.WriteAllText(file,"Diskly");
+        var scan = new Snapshot(1,dir,DateTime.UtcNow.AddSeconds(1).Ticks,6,1,0,0,0,null);
+        var target = RecycleTarget.Inspect(scan,name,6);
+        if (real)
+        {
+            RecycleBin.Send(target,IntPtr.Zero);
+            Check(!File.Exists(file) && Directory.Exists(dir),"Windows returned a Recycle Bin item for the disposable test file");
+            return;
+        }
+        bool Refused(string relative,long bytes,Snapshot source)
+        {
+            try { RecycleTarget.Inspect(source,relative,bytes); return false; }
+            catch(IOException) { return true; }
+        }
+        Check(Refused(@"..\file",0,scan) && Refused(file,6,scan) && Refused("*.txt",6,scan) &&
+              Refused("test:stream",6,scan),"Path escape and invalid names refused");
+        Directory.CreateDirectory(Path.Combine(dir,"folder"));
+        Check(Refused("folder",0,scan) && Refused("absent",0,scan),"Folder and missing file refused");
+        Check(Refused(name,10,scan) && Refused(name,6,scan with {UtcTicks=0}),"Old snapshot and changed size refused");
+        var guard = new RecycleGuard(target);
+        Check(guard.PreDeleteItem(0,IntPtr.Zero)<0 && File.Exists(file),"Permanent delete request refused");
+        File.AppendAllText(file,"!");
+        Check(guard.PreDeleteItem(0x80,IntPtr.Zero)<0 && File.Exists(file),"Change during confirmation refused");
     }
 
     static void StorageTest()
@@ -147,6 +178,16 @@ class Checks
         }
     }
 
+    static IEnumerable<Button> TrashButtons(DependencyObject parent)
+    {
+        for (int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent,i);
+            if (child is Button {ToolTip: "Удалить файл в Корзину"} button) yield return button;
+            foreach (var nested in TrashButtons(child)) yield return nested;
+        }
+    }
+
     static T Find<T>(string name) where T: FrameworkElement => (T)window.FindName(name);
     static void Press(string name) => Find<Button>(name).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
     static void Wait(Func<bool> done)
@@ -160,10 +201,11 @@ class Checks
         } while (!done());
     }
 
-    static void Screenshot(string name)
+    static void Screenshot(string name,Window? source=null)
     {
-        window.UpdateLayout();
-        var v = (FrameworkElement)window.Content;
+        var host=source ?? window;
+        host.UpdateLayout();
+        var v = (FrameworkElement)host.Content;
         var bitmap = new RenderTargetBitmap((int)v.ActualWidth, (int)v.ActualHeight,96,96,PixelFormats.Pbgra32);
         bitmap.Render(v);
         var png = new PngBitmapEncoder();
@@ -223,6 +265,19 @@ class Checks
         Screenshot("overview");
         Check(Find<ListBox>("Rows").Items.Count == 6,"WPF overview results");
         var table = Find<ListBox>("Rows");
+        var trash = TrashButtons(table).First(b => b.IsVisible);
+        bool confirmedPath = false;
+        var entry = (Entry)trash.DataContext;
+        window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(() =>
+        {
+            var dialog = app.Windows.OfType<ConfirmRecycle>().FirstOrDefault();
+            if (dialog == null) return;
+            confirmedPath = ((TextBlock)dialog.FindName("FullNameLabel")).Text == Path.Combine(root,entry.Relative);
+            Screenshot("confirm",dialog);
+            dialog.DialogResult = false;
+        }));
+        trash.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Check(confirmedPath && File.Exists(Path.Combine(root,entry.Relative)) && !entry.Recycled,"Recycle dialog shows exact path and cancel keeps file");
         var original = table.ItemsSource;
         table.ItemsSource = new[] {new Entry("video.mkv",null,123*GB)};
         window.Opacity = 0;
@@ -240,6 +295,7 @@ class Checks
         Find<RadioButton>("Study").IsChecked = true;
         Wait(() => Find<Grid>("AnalysisPanel").IsVisible && Find<Canvas>("Mosaic").Children.Count > 0);
         Screenshot("map");
+        Check(TrashButtons(Find<ListBox>("Findings")).All(b=>!b.IsVisible || b.DataContext is Finding {Folder:false}),"No trash action on map folders");
         ((Button)Find<Canvas>("Mosaic").Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Wait(() => Find<Grid>("AnalysisPanel").IsVisible && Find<Button>("MapUp").IsEnabled);
         Check(Find<ListBox>("Findings").Items.Count == 2,"Interactive drill down");
@@ -257,6 +313,8 @@ class Checks
         Find<RadioButton>("FolderView").IsChecked = true;
         Wait(() => Find<DockPanel>("ResultsView").IsVisible);
         Check(Find<ListBox>("Rows").Items.Count == 6,"Folder toggle");
+        window.UpdateLayout();
+        Check(!TrashButtons(table).Any(b => b.IsVisible),"Folder rows do not offer recycling");
         Find<RadioButton>("FileView").IsChecked = true;
         Find<RadioButton>("Log").IsChecked = true;
         Wait(() => Find<DockPanel>("HistoryView").IsVisible);
@@ -270,6 +328,7 @@ class Checks
         Find<ComboBox>("Earlier").SelectedIndex = 1;
         Wait(() => Find<DockPanel>("ResultsView").IsVisible);
         Screenshot("compare");
+        Check(TrashButtons(table).Any(b => b.IsVisible) && TrashButtons(table).All(b => !b.IsVisible || b.DataContext is Entry {After:not null}),"No recycle action on removed files");
         Press("Theme");
         Wait(() => db.LightTheme());
         Screenshot("compare-light");
@@ -373,6 +432,11 @@ class Checks
     {
         try
         {
+            if (args is ["--recycle-fixture"])
+            {
+                RecycleTest(Path.GetFullPath("test-data"),true);
+                return 0;
+            }
             if (args.Length == 2 && args[0] == "--compact-copy")
             {
                 var location = Path.GetFullPath(args[1]);

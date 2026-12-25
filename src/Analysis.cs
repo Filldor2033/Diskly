@@ -62,7 +62,7 @@ public static class FileRules
     }
 }
 
-public record Finding(string Relative, long Bytes, string Reason = "", int? Age = null, bool Folder = false)
+public record Finding(string Relative, long Bytes, string Reason = "", int? Age = null, bool Folder = false) : SnapshotRow
 {
     public string Name => Path.GetFileName(Relative);
     public string Size => Display.Size(Bytes);
