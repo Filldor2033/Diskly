@@ -1,0 +1,46 @@
+# Локальные настройки и рабочие данные
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.log
+.env
+.env.*
+*.pfx
+*.p12
+*.key
+*.pem
+Data/
+*.sqlite*
+*.db
+*.db-*
+*.jsonl
+choice-*.json
+protected.json
+theme.txt
+budget.txt
+
+# Сборки, тестовые данные, содержимое выпусков
+bin/
+obj/
+.artifacts/
+TestResults/
+test-data/
+backups/
+release/
+publish/
+*.zip
+*.rar
+*.7z
+*.exe
+*.dll
+*.pdb
+Thumbs.db
+Desktop.ini
+
+# Локальные снимки интерфейса из тестов. В README используется один проверенный пример.
+/docs/*/
+!/docs/0.6.0/
+/docs/0.6.0/*
+!/docs/0.6.0/compare.png

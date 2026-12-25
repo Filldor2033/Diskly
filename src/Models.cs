@@ -1,0 +1,112 @@
+using System.Globalization;
+
+namespace Diskly;
+
+public static class Display
+{
+    static readonly CultureInfo Ru = CultureInfo.GetCultureInfo("ru-RU");
+    static readonly string[] Units = ["Б", "КБ", "МБ", "ГБ", "ТБ", "ПБ", "ЭБ"];
+    public static string Count(long n) => n.ToString("N0", Ru);
+    public static string ShortPath(string path, int length) =>
+        path.Length <= length ? path : path[..3] + "…\\" + path[^(length - 5)..];
+    public static string Size(long bytes)
+    {
+        double n = bytes;
+        int i = 0;
+        while (Math.Abs(n) >= 1024 && i < Units.Length - 1) { n /= 1024; i++; }
+        return n.ToString("0.##", Ru) + " " + Units[i];
+    }
+    public static string Delta(long n) => (n > 0 ? "+" : n < 0 ? "−" : "") + Size(Math.Abs(n));
+    public static string Tone(long n) => n switch { > 0 => "#C45228", < 0 => "#087E69", _ => "#64748B" };
+}
+
+public record Volume(string Root, string Label, long Capacity, long Free)
+{
+    public string Name => $"{Label} ({Root[..2]})";
+    public string Available => Display.Size(Free);
+    public string Used => "Занято " + Display.Size(Capacity - Free);
+    public string Total => "из " + Display.Size(Capacity);
+    public double Percent => Capacity == 0 ? 0 : (Capacity - Free) * 100d / Capacity;
+    public string Color => Percent >= 90 ? "#E88939" : "#3575F5";
+
+    public static List<Volume> Local()
+    {
+        List<Volume> items = [];
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (drive.DriveType is not (DriveType.Fixed or DriveType.Removable) || !drive.IsReady) continue;
+                string label = string.IsNullOrWhiteSpace(drive.VolumeLabel) ? "Локальный диск" : drive.VolumeLabel;
+                items.Add(new(drive.Name, label, drive.TotalSize, drive.TotalFreeSpace));
+            }
+            catch (Exception ex) when (Storage.AccessError(ex)) { }
+        }
+        return items;
+    }
+}
+
+public record Snapshot(long Id, string Root, long UtcTicks, long Bytes, long Files, long Folders,
+    long Missed, long Links, long? Free)
+{
+    public string Moment => new DateTime(UtcTicks, DateTimeKind.Utc).ToLocalTime().ToString("dd.MM.yyyy  HH:mm:ss");
+    public string Caption => $"#{Id}   ·   {Moment}   ·   {Display.Size(Bytes)}";
+    public string Size => Display.Size(Bytes);
+    public string Location => Display.ShortPath(Root, 30);
+    public string Count => Display.Count(Files);
+    public string Issues => Missed > 0 ? "Пропущено: " + Display.Count(Missed) : "Без ошибок";
+    public string Skips => $"Недоступно: {Display.Count(Missed)}   ·   Ссылок: {Display.Count(Links)}";
+    public bool SameScope(string root) => StringComparer.OrdinalIgnoreCase.Equals(Root, root);
+}
+
+public record ScanProgress(string Path, long Files, long Folders, long Bytes, long Missed, long Links);
+
+public enum Change { All, Grew, Shrank, Added, Removed }
+
+public record Entry(string Relative, long? Before, long? After)
+{
+    public long Difference => (After ?? 0) - (Before ?? 0);
+    public long Magnitude => Math.Abs(Difference);
+    public Change Kind => Before is null ? Change.Added : After is null ? Change.Removed
+        : Difference > 0 ? Change.Grew : Change.Shrank;
+    public string Status => Kind switch
+    {
+        Change.Added => "Появилось", Change.Removed => "Исчезло",
+        Change.Grew => "Выросло", _ => "Уменьшилось"
+    };
+    public string Name => Path.GetFileName(Relative);
+    public string Previous => Before is long n ? Display.Size(n) : "—";
+    public string Size => After is long n ? Display.Size(n) : "—";
+    public string Delta => Display.Delta(Difference);
+    public string Color => Display.Tone(Difference);
+    public double Percent { get; set; }
+}
+
+public sealed class Results
+{
+    public const int Limit = 200;
+    readonly PriorityQueue<Entry, long>[] groups = [new(), new(), new(), new(), new()];
+    readonly int[] counts = new int[5];
+    public int Count(Change filter) => counts[(int)filter];
+    public void Add(Entry entry, bool compare)
+    {
+        Insert(Change.All);
+        if (compare) Insert(entry.Kind);
+        void Insert(Change group)
+        {
+            counts[(int)group]++;
+            var queue = groups[(int)group];
+            if (queue.Count < Limit) queue.Enqueue(entry, entry.Magnitude);
+            else if (queue.Peek().Magnitude < entry.Magnitude) queue.DequeueEnqueue(entry, entry.Magnitude);
+        }
+    }
+
+    public List<Entry> Rows(Change filter)
+    {
+        var rows = groups[(int)filter].UnorderedItems.Select(x => x.Element)
+            .OrderByDescending(x => x.Magnitude).ThenBy(x => x.Relative).ToList();
+        double max = Math.Max(1L, rows.FirstOrDefault()?.Magnitude ?? 0);
+        foreach (var row in rows) row.Percent = row.Magnitude * 100d / max;
+        return rows;
+    }
+}
