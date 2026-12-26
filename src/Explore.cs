@@ -165,9 +165,61 @@ public partial class MainWindow
         catch (Exception ex) { Error(ex); }
     }
 
+    void DrawRing(List<Finding> tiles, Finding? tail, string[] colors, long bytes)
+    {
+        var c=new Point(Mosaic.ActualWidth/2,Mosaic.ActualHeight/2);
+        double radius=Math.Min(c.X,c.Y)-3;
+        if(radius<15)return;
+        var center=new StackPanel{Width=radius,IsHitTestVisible=false};
+        var name=new TextBlock{TextAlignment=TextAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
+        var size=new TextBlock{TextAlignment=TextAlignment.Center,FontWeight=FontWeights.SemiBold,FontSize=17};
+        center.Children.Add(name);center.Children.Add(size);
+        void Label(Finding? t)
+        {
+            name.Text=t?.Name??"Всего";
+            size.Text=Display.Size(t?.Bytes??bytes);
+        }
+        Label(null);
+        Canvas.SetLeft(center,c.X-radius/2);Canvas.SetTop(center,c.Y-21);
+        Mosaic.Children.Add(center);
+        double start=-Math.PI/2;
+        for(int i=0;i<tiles.Count;i++)
+        {
+            var tile=tiles[i];
+            double sweep=Math.Tau*tile.Bytes/bytes;
+            double end=start+Math.Min(sweep,Math.Tau-0.00001);
+            double inner=radius*.57;
+            Point At(double angle,double r)=>new(c.X+Math.Cos(angle)*r,c.Y+Math.Sin(angle)*r);
+            var shape=new StreamGeometry();
+            using(var g=shape.Open())
+            {
+                g.BeginFigure(At(start,radius),true,true);
+                g.ArcTo(At(end,radius),new Size(radius,radius),0,sweep>Math.PI,SweepDirection.Clockwise,true,false);
+                g.LineTo(At(end,inner),true,false);
+                g.ArcTo(At(start,inner),new Size(inner,inner),0,sweep>Math.PI,SweepDirection.Counterclockwise,true,false);
+            }
+            shape.Freeze();
+            var slice=new System.Windows.Shapes.Path{Data=shape,StrokeThickness=2,Opacity=.9,
+                Fill=(Brush)new BrushConverter().ConvertFromString(colors[i%colors.Length])!,
+                ToolTip=$"{tile.Name}   ·   {tile.Size}   ·   {tile.Bytes*100d/bytes:0.##}%"};
+            slice.SetResourceReference(Shape.StrokeProperty,"Surface");
+            if(i==0)slice.SetResourceReference(Shape.FillProperty,"Blue");
+            slice.MouseEnter+=(_,_)=>{Label(tile);slice.Opacity=1;};
+            slice.MouseLeave+=(_,_)=>{Label(null);slice.Opacity=.9;};
+            if(!ReferenceEquals(tile,tail))
+            {
+                slice.Cursor=System.Windows.Input.Cursors.Hand;
+                slice.MouseLeftButtonUp+=(_,_)=>Activate(tile);
+            }
+            Mosaic.Children.Add(slice);
+            start+=sweep;
+        }
+    }
+
     void MapResized(object sender,SizeChangedEventArgs e) => PaintMap();
     void PaintMap()
     {
+        ChangeMap.Content=prefs.Circular?"Блоки":"По кругу";
         Mosaic.Children.Clear();
         if (map == null || Mosaic.ActualWidth < 5 || Mosaic.ActualHeight < 5 || !MapPanel.IsVisible) return;
         if (map.Bytes == 0) { Mosaic.Children.Add(new TextBlock {Text = "Нет данных ненулевого размера",Margin = new Thickness(12)}); return; }
@@ -181,6 +233,11 @@ public partial class MainWindow
             tiles.Sort((a,b) => b.Bytes.CompareTo(a.Bytes));
         }
         string[] colors = ["#A84421","#26656F","#356098","#905334","#267261","#45576B","#91445A","#3C6B85"];
+        if(prefs.Circular)
+        {
+            DrawRing(tiles,tail,colors,map.Bytes);
+            return;
+        }
         Split(0,tiles.Count,map.Bytes,new Rect(Mosaic.RenderSize));
 
         void Split(int start,int count,long total,Rect rect)

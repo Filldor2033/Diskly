@@ -77,7 +77,7 @@ public partial class MainWindow
 {
     bool light;
     int startIndex;
-    int visibleCards => Math.Min(3,volumes.Count);
+    int visibleCards => Math.Min(prefs.Cards,volumes.Count);
     double CardWidth => Viewport.ActualWidth / Math.Max(1, visibleCards);
     int SelectedDisk => volumes.FindIndex(v => string.Equals(v.Root, root, StringComparison.OrdinalIgnoreCase));
     int Wrap(int i) => (i % volumes.Count + volumes.Count) % volumes.Count;
@@ -87,6 +87,7 @@ public partial class MainWindow
         light = useLight;
         var source = new Uri("pack://application:,,,/Diskly;component/" + (light ? "Light" : "Dark") + ".xaml");
         Application.Current.Resources.MergedDictionaries[0] = new ResourceDictionary {Source = source};
+        Tint();
         ThemeIcon.Data = (Geometry)FindResource(light ? "iMoon" : "iSun");
         Theme.ToolTip = light ? "Светлая тема · включить тёмную" : "Тёмная тема · включить светлую";
         AutomationProperties.SetName(Theme, light ? "Включить тёмную тему" : "Включить светлую тему");

@@ -90,6 +90,21 @@ class Checks
         Check(catalog.Bytes == second.Bytes && catalog.Categories.First().Label == "Игры","Categories account for all files");
         Check(db.Children(second,"",default).Bytes == second.Bytes &&
             db.Children(second,@"Данные\Архив",default).Bytes == MB,"Tree without double counting");
+        var prefsDir=Path.Combine(work,"prefs");
+        var prefsStore=new Storage(prefsDir);
+        var excluded=Path.Combine(work,"exclusion-test");
+        Directory.CreateDirectory(Path.Combine(excluded,"ignore"));
+        Directory.CreateDirectory(Path.Combine(excluded,"ignore2"));
+        File.WriteAllText(Path.Combine(excluded,"ignore","data"),"hidden");
+        File.WriteAllText(Path.Combine(excluded,"ignore2","data"),"visible");
+        File.WriteAllText(Path.Combine(excluded,"test.TMP"),"text");
+        prefsStore.Scan(excluded,capture,default);
+        var prefs=new Preferences(2,2,true,true,[Path.Combine(excluded,"ignore")],["*.tmp"]);
+        prefs.Save(prefsDir);
+        prefsStore.Scan(excluded,capture,default);
+        var scans=prefsStore.History();
+        Check(scans[0].Files==1 && scans[0].Missed==2 && Preferences.Load(prefsDir).Compact,"Scoped exclusion and case insensitive wildcard");
+        Check(prefsStore.Read(scans[0],scans[1],false,default).Count(Change.All)==0,"Exclusions do not fabricate losses");
         StorageTest();
         RecycleTest(work,false);
     }
@@ -703,6 +718,20 @@ class Checks
         Find<RadioButton>("Home").IsChecked=true;
         Wait(()=>stopped && Find<DockPanel>("ResultsView").IsVisible);
 
+        Find<RadioButton>("PrefsTab").IsChecked=true;
+        Find<ComboBox>("AccentChoice").SelectedIndex=1;
+        Find<ComboBox>("CountChoice").SelectedIndex=1;
+        Find<CheckBox>("Slim").IsChecked=true;
+        Press("ApplyOptions");
+        Wait(()=>Find<UniformGrid>("Drives").Columns==2);
+        Check(window.Width==880 && Preferences.Load(db.DataFolder).Accent==1,"Personalization persistence and compact layout");
+        Screenshot("options");
+        Find<ComboBox>("AccentChoice").SelectedIndex=0;
+        Find<ComboBox>("CountChoice").SelectedIndex=2;
+        Find<CheckBox>("Slim").IsChecked=false;
+        Press("ApplyOptions");
+        Find<RadioButton>("Home").IsChecked=true;
+        Wait(()=>Find<DockPanel>("ResultsView").IsVisible);
         Check(window.Title=="Diskly","Window title only contains the product name");
         Check(Find<ListBox>("Rows").Items.Count == 6,"WPF overview results");
         var table = Find<ListBox>("Rows");
@@ -744,6 +773,10 @@ class Checks
         Find<RadioButton>("Study").IsChecked = true;
         Wait(() => Find<Grid>("AnalysisPanel").IsVisible && Find<Canvas>("Mosaic").Children.Count > 0);
         Screenshot("map");
+        Press("ChangeMap");
+        Check(Find<Canvas>("Mosaic").Children.OfType<System.Windows.Shapes.Path>().Any(),"Circular map");
+        Screenshot("ring");
+        Press("ChangeMap");
         Check(TrashButtons(Find<ListBox>("Findings")).All(b=>!b.IsVisible || b.DataContext is Finding {Folder:false}),"No trash action on map folders");
         ((Button)Find<Canvas>("Mosaic").Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Wait(() => Find<Grid>("AnalysisPanel").IsVisible && Find<Button>("MapUp").IsEnabled);

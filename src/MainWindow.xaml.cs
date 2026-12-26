@@ -30,6 +30,9 @@ public partial class MainWindow : Window
         getDrives = drives;
         SourceInitialized += (_,_) => ((System.Windows.Interop.HwndSource)PresentationSource.FromVisual(this)).AddHook(WindowMessage);
         InitializeComponent();
+        AccentChoice.ItemsSource=new[]{"Мандарин","Мята","Лазурь","Янтарь"};
+        CountChoice.ItemsSource=new[]{"Одна","Две","Три"};
+        InitPreferences();
         InitializeWatch();
         InitMeter();
         SpeedCanvas.SizeChanged+=(_,_)=>PaintRates();
@@ -146,7 +149,9 @@ public partial class MainWindow : Window
         Overview.Visibility = Show(Home.IsChecked == true);
         Pager.Visibility = Show(Home.IsChecked == true && volumes.Count > 1);
         baseline = null;
-        if (Health.IsChecked==true) OpenHealth();
+        OptionsPanel.Visibility=Visibility.Collapsed;
+        if (PrefsTab.IsChecked==true) OpenOptions();
+        else if (Health.IsChecked==true) OpenHealth();
         else if (Pulse.IsChecked==true) OpenPulse();
         else if (Cleaning) OpenCleanup();
         else if (Studying) RenderStudy();
@@ -380,6 +385,7 @@ public partial class MainWindow : Window
         pulseLoad?.Cancel();
         active?.Cancel();
         Lock(true);
+        OptionsPanel.Visibility=Visibility.Collapsed;
         StopHealth();
         Busy("Обновляем данные…", false);
         if (SystemParameters.ClientAreaAnimation)

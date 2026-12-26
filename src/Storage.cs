@@ -41,9 +41,8 @@ public sealed partial class Storage(string folder)
         return db;
     }
 
-    public List<Snapshot> History()
+    static void EnsureSchema(SqliteConnection db)
     {
-        using var db = Open();
         using var cmd = Command(db, """
             CREATE TABLE IF NOT EXISTS scans (
                 id INTEGER PRIMARY KEY, root TEXT NOT NULL, stamp INTEGER NOT NULL,
@@ -58,6 +57,15 @@ public sealed partial class Storage(string folder)
                 PRIMARY KEY(scan,folder,seq)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS checkpoints (
                 scan INTEGER PRIMARY KEY, serial INTEGER,dir INTEGER,journal INTEGER,position INTEGER,method TEXT);
+            """);
+        cmd.ExecuteNonQuery();
+    }
+
+    public List<Snapshot> History()
+    {
+        using var db = Open();
+        EnsureSchema(db);
+        using var cmd = Command(db, """
             SELECT scans.*,coalesce(checkpoints.method,'') FROM scans LEFT JOIN checkpoints ON checkpoints.scan=scans.id ORDER BY scans.id DESC;
             """);
         using var r = cmd.ExecuteReader();
@@ -97,13 +105,17 @@ public sealed partial class Storage(string folder)
     {
         token.ThrowIfCancellationRequested();
         string root = Normalize(target);
+        var preferences=Preferences.Load(data);
+        if(preferences.Excluded(root,true)) throw new IOException("Эта папка исключена из сканирования. Проверьте настройки.");
+        forceFull |= preferences.Filtered;
         if (Paths.Equals(root, data) || root.StartsWith(data + "\\", StringComparison.OrdinalIgnoreCase))
             throw new IOException("В этой папке Diskly хранит снимки. Выберите другую область.");
         long? free = null;
         try { free = new DriveInfo(root).TotalFreeSpace; }
         catch (Exception ex) when (AccessError(ex)) { }
-        using var scratch = new Scratch(data);
         using var db = Open();
+        EnsureSchema(db);
+        using var scratch = new Scratch(data);
         ApplyLimit(db);
         using (var setup = Command(db, """
             ATTACH DATABASE $file AS scratch;
@@ -215,7 +227,9 @@ public sealed partial class Storage(string folder)
                     if (Paths.Equals(item.FullName, data)) continue;
                     try
                     {
-                        if (item.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                        if(preferences.Filtered && preferences.Excluded(item.FullName,item is DirectoryInfo))
+                            Skip(item.FullName,"Исключено в настройках");
+                        else if (item.Attributes.HasFlag(FileAttributes.ReparsePoint))
                             Skip(item.FullName, "Ссылка или точка повторного анализа", true);
                         else if (item is DirectoryInfo sub)
                             stack.Push(new(sub));
@@ -243,7 +257,7 @@ public sealed partial class Storage(string folder)
                 Pack(db, tx, id, dirs, spilled ? Unpacked(db, tx, id, dirs, true, token) : list,token);
             }
         }
-        if(cursor!=null)Checkpoint(db,tx,id,cursor,method);
+        if(cursor!=null && !preferences.Filtered)Checkpoint(db,tx,id,cursor,method);
         using var end = Command(db, """
             UPDATE scans SET bytes=$bytes,files=$files,folders=$folders,missed=$missed,links=$links,free=$free
             WHERE id=$id
