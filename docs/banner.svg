@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="272" viewBox="0 0 1120 272" role="img" aria-labelledby="name description">
+  <title id="name">Diskly — куда уходит место на диске?</title>
+  <desc id="description">Вчера свободно 80 ГБ, сегодня 56 ГБ. Разница — 24 ГБ.</desc>
+  <defs>
+    <linearGradient id="base" x2="1" y2=".3">
+      <stop stop-color="#18191e"/><stop offset=".52" stop-color="#202025"/><stop offset="1" stop-color="#121316"/>
+    </linearGradient>
+    <linearGradient id="amber" x1=".15" y1="0" x2=".85" y2="1">
+      <stop stop-color="#ffda83"/><stop offset=".62" stop-color="#ff854a"/><stop offset="1" stop-color="#ef4b24"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#ff6a20" stop-opacity=".46"/><stop offset=".58" stop-color="#fe6921" stop-opacity=".14"/><stop offset="1" stop-color="#fe6921" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="line">
+      <stop stop-color="#ffb452" stop-opacity="0"/><stop offset="1" stop-color="#ffb452"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1120" height="272" rx="26"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)" font-family="Segoe UI, Arial, sans-serif">
+    <rect width="1120" height="272" fill="url(#base)"/>
+    <ellipse cx="986" cy="210" rx="420" ry="304" fill="url(#glow)"/>
+    <g transform="translate(927 136)" fill="none" stroke="#ffba7d">
+      <g opacity=".11">
+        <circle r="246"/><circle r="211"/><circle r="181"/><circle r="156"/><circle r="138"/>
+      </g>
+      <circle r="171" stroke-dasharray="1 9" opacity=".29"/>
+      <circle r="119" stroke-width="9" stroke-dasharray="1.5 4.73" opacity=".42"/>
+      <circle r="107" fill="#19191d" stroke="#feb788" stroke-opacity=".3"/>
+      <circle r="93" stroke-width="10" stroke="#39363a"/>
+      <circle r="93" stroke-width="10" stroke="url(#amber)" stroke-dasharray="409 585" stroke-linecap="round" transform="rotate(-90)"/>
+      <circle r="80" stroke="#fff" stroke-opacity=".07"/>
+      <circle cy="-93" r="4" fill="#fff5d5" stroke="none"/>
+      <g text-anchor="middle" stroke="none">
+        <text y="8" font-size="46" font-weight="700" fill="#fff9ef" letter-spacing="-2">−24<tspan font-size="23" letter-spacing="0"> ГБ</tspan></text>
+        <text y="37" font-size="17" fill="#f3af7b">за сутки</text>
+      </g>
+    </g>
+    <path d="M425 270 L549 146 H560 L560 102 L636 26 H703 L731 -2" stroke="url(#line)" fill="none" opacity=".34"/>
+    <path d="M407 270 L544 133 V94 L641 -3" stroke="url(#line)" fill="none" opacity=".18"/>
+    <g transform="translate(64 60) scale(1.46)">
+      <path fill="url(#amber)" d="M5 10 Q5 3 12 3 H32 A29 29 0 0 1 32 61 H12 Q5 61 5 54 Z"/>
+      <circle cx="32" cy="32" r="21" fill="#202023"/>
+      <path fill="#fffcf6" d="M32 15 A17 17 0 0 1 49 32 H39 A7 7 0 0 0 32 25 Z"/>
+      <path fill="#ff9f50" d="M15 32 A17 17 0 0 1 29 15.26 V25.7 A7 7 0 0 0 25 32 Z M14 48 L28 37 L25 43 L16 51 Z"/>
+      <circle cx="32" cy="32" r="3.5" fill="#ff9f50"/>
+    </g>
+    <text x="176" y="137" font-size="91" font-weight="700" letter-spacing="-4" fill="#fffaf4">Diskly</text>
+    <text x="70" y="207" font-size="30" fill="#e1dfde">Куда уходит место на диске?</text>
+    <g transform="translate(585 100)">
+      <g font-size="20" fill="#d8d1cc">
+        <text>Вчера</text><text y="74">Сегодня</text>
+      </g>
+      <g text-anchor="end" font-size="23" font-weight="600">
+        <text x="170" fill="#fffcf7">80 ГБ</text><text x="170" y="74" fill="#ffb56f">56 ГБ</text>
+      </g>
+      <g stroke-width="7" stroke-linecap="round">
+        <path d="M3 19 H167" stroke="#ded8d2"/>
+        <path d="M3 93 H167" stroke="#494044"/>
+        <path d="M3 93 H118" stroke="#ff994c"/>
+      </g>
+    </g>
+  </g>
+</svg>
