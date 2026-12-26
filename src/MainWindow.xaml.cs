@@ -32,6 +32,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         InitializeWatch();
         InitMeter();
+        SpeedCanvas.SizeChanged+=(_,_)=>PaintRates();
         SetTheme(store.LightTheme());
         PreviewKeyDown += CleanShortcut;
     }
@@ -137,6 +138,7 @@ public partial class MainWindow : Window
     {
         if (!ready || closing) return;
         pulseLoad?.Cancel();
+        StopHealth();
         AcceptIncoming();
         active?.Cancel();
         PulsePanel.Visibility = CleanupPanel.Visibility = StudySnapshot.Visibility = AnalysisPanel.Visibility = Notice.Visibility = ResultsView.Visibility = HistoryView.Visibility = Working.Visibility =
@@ -144,7 +146,8 @@ public partial class MainWindow : Window
         Overview.Visibility = Show(Home.IsChecked == true);
         Pager.Visibility = Show(Home.IsChecked == true && volumes.Count > 1);
         baseline = null;
-        if (Pulse.IsChecked==true) OpenPulse();
+        if (Health.IsChecked==true) OpenHealth();
+        else if (Pulse.IsChecked==true) OpenPulse();
         else if (Cleaning) OpenCleanup();
         else if (Studying) RenderStudy();
         else if (Log.IsChecked == true)
@@ -377,6 +380,7 @@ public partial class MainWindow : Window
         pulseLoad?.Cancel();
         active?.Cancel();
         Lock(true);
+        StopHealth();
         Busy("Обновляем данные…", false);
         if (SystemParameters.ClientAreaAnimation)
         {
@@ -400,6 +404,7 @@ public partial class MainWindow : Window
     void ClosingWindow(object? sender, CancelEventArgs e)
     {
         if (batchRunning) { active?.Cancel(); e.Cancel=true; return; }
+        StopHealth();
         closing = true;
         watchTimer.Stop();watchScan?.Cancel();pulseLoad?.Cancel();
         active?.Cancel();

@@ -680,6 +680,29 @@ class Checks
         window.Show();
         Wait(() => Find<Grid>("Empty").Visibility == Visibility.Collapsed && Find<DockPanel>("ResultsView").IsVisible);
         Screenshot("overview");
+        var disk=new DiskVitals(0,"North 970","C: D:","NVMe",1024*GB,0,42,8,1520,0,0,"SSD");
+        var hdd=disk with {Number=1,Name="Archive",Volumes="S:",Bus="SATA",Kind="HDD",Wear=null,Starts=2500,StartsMax=50000,Parks=26000,ParksMax=300000};
+        Check(hdd.Grade=="Отлично" && (hdd with {State=2}).Grade=="Плохо" && (hdd with{Parks=280000}).Grade=="Внимание" &&
+            (disk with{State=5,Temp=null, Wear=null}).Grade=="Мало данных" && (disk with{ReadErrors=null}).Grade=="Хорошо","Disk health scale including mechanical cycles");
+        Check(disk.Alert(null)==null && (disk with {Wear=9,ReadErrors=1}).Alert(disk)!=null,"Health deterioration");
+        bool stopped=false;
+        window.ReadVitals=async (line,token)=>{
+            line("D"+System.Text.Json.JsonSerializer.Serialize(new[]{disk,hdd with{Temp=null,State=1}}));
+            for(int i=0;i<36;i++) line("R"+System.Text.Json.JsonSerializer.Serialize(new[]{new DiskRate(0,MB*(5+i%13),MB*(3+i%7))}));
+            try{await Task.Delay(Timeout.Infinite,token);} finally {stopped=true;}
+        };
+        Find<RadioButton>("Health").IsChecked=true;
+        Wait(()=>Find<Canvas>("SpeedCanvas").Children.Count==7);
+        Check(Find<TextBlock>("SensorTemp").Text=="42 °C" && Find<TextBlock>("SensorWear").Text=="8 %","Health dashboard and throughput");
+        Check(Find<TextBlock>("OverallGrade").Text=="Отлично","SSD health summary");
+        Screenshot("health");
+        Find<ComboBox>("DiskSelect").SelectedIndex=1;
+        Check(Find<TextBlock>("OverallGrade").Text=="Внимание" && Find<TextBlock>("ParksText").Text.Contains("300"),"HDD counters");
+        Screenshot("hdd");
+        Check(Find<TextBlock>("SensorTemp").Text=="—" && Find<TextBlock>("HealthWarning").IsVisible && Find<Canvas>("SpeedCanvas").Children.Count==0,"Missing sensors and per-disk rates");
+        Find<RadioButton>("Home").IsChecked=true;
+        Wait(()=>stopped && Find<DockPanel>("ResultsView").IsVisible);
+
         Check(window.Title=="Diskly","Window title only contains the product name");
         Check(Find<ListBox>("Rows").Items.Count == 6,"WPF overview results");
         var table = Find<ListBox>("Rows");

@@ -92,7 +92,7 @@
     <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
      <Image Source="{StaticResource Logo}" Width="36" Height="36"/>
      <TextBlock Text="Diskly" FontSize="23" FontWeight="Bold" Margin="9,0,0,2"/>
-     <TextBlock Text="0.6" Margin="6,4,0,0" Style="{StaticResource Hint}" FontSize="12"/>
+     <TextBlock Text="0.7" Margin="6,4,0,0" Style="{StaticResource Hint}" FontSize="12"/>
     </StackPanel>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
      <Button x:Name="Theme" Style="{StaticResource Caption}" Click="ThemeClick"><Viewbox Width="20" Height="20" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iSun}" x:Name="ThemeIcon"/></Viewbox></Button>
@@ -113,6 +113,7 @@
      <RadioButton x:Name="Log" Style="{StaticResource Nav}" Checked="Navigate"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iHistory}" /></Viewbox><TextBlock Text="История"/></StackPanel></RadioButton>
      <RadioButton x:Name="Compare" Style="{StaticResource Nav}" Checked="Navigate"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iCompare}" /></Viewbox><TextBlock Text="Сравнение"/></StackPanel></RadioButton>
      <RadioButton x:Name="Pulse" Style="{StaticResource Nav}" Checked="Navigate"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,7,0"><Path Style="{StaticResource Icon}" Data="M2,12 H6 L9,3 L14,21 L17,12 H22"/></Viewbox><TextBlock Text="Мониторинг"/></StackPanel></RadioButton>
+     <RadioButton x:Name="Health" Style="{StaticResource Nav}" Checked="Navigate" ToolTip="Состояние накопителей"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,7,0"><Path Style="{StaticResource Icon}" Data="M12,21 L3,12 C-3,4 7,-1 12,6 C17,-1 27,4 21,12 Z M4,12 H9 L11,9 L13,15 L15,12 H20"/></Viewbox><TextBlock Text="Диски"/></StackPanel></RadioButton>
      <RadioButton x:Name="Clean" Style="{StaticResource Nav}" Checked="Navigate"><StackPanel Orientation="Horizontal"><Viewbox Width="20" Height="20" Margin="0,0,9,0"><Path Style="{StaticResource Icon}" Data="{StaticResource iClean}"/></Viewbox><TextBlock Text="Очистка"/></StackPanel></RadioButton>
     </StackPanel>
     </Viewbox>
@@ -189,6 +190,64 @@
    </Border>
    <Border Grid.Row="3" Style="{StaticResource Panel}">
     <Grid>
+     <Grid x:Name="HealthPanel" Visibility="Collapsed" Margin="22,18">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <DockPanel>
+       <ComboBox x:Name="DiskSelect" DisplayMemberPath="Label" Width="400" SelectionChanged="ChooseHealth" Margin="0,0,18,0"/>
+       <TextBlock x:Name="HealthStatus" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+      </DockPanel>
+      <Grid x:Name="VitalsBody" Grid.Row="1">
+       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+       <UniformGrid Rows="1" Margin="-4,20,-4,12">
+         <Border Background="{DynamicResource Base}" CornerRadius="12" Padding="14" Margin="4,0">
+          <StackPanel><TextBlock Style="{StaticResource Hint}" Text="Состояние Windows"/>
+           <Viewbox Height="33" HorizontalAlignment="Left" StretchDirection="DownOnly" Margin="0,6,0,0"><TextBlock x:Name="HealthGrade" FontSize="23" FontWeight="SemiBold"/></Viewbox>
+          </StackPanel>
+         </Border>
+         <Border Background="{DynamicResource Base}" CornerRadius="12" Padding="14" Margin="4,0">
+          <StackPanel><TextBlock Style="{StaticResource Hint}" Text="Температура"/>
+           <Viewbox Height="33" HorizontalAlignment="Left" StretchDirection="DownOnly" Margin="0,6,0,0"><TextBlock x:Name="SensorTemp" FontSize="23" FontWeight="SemiBold"/></Viewbox>
+          </StackPanel>
+         </Border>
+         <Border Background="{DynamicResource Base}" CornerRadius="12" Padding="14" Margin="4,0">
+          <StackPanel><TextBlock Style="{StaticResource Hint}" x:Name="WearTitle" Text="Износ"/>
+           <Viewbox Height="33" HorizontalAlignment="Left" StretchDirection="DownOnly" Margin="0,6,0,0"><TextBlock x:Name="SensorWear" FontSize="23" FontWeight="SemiBold"/></Viewbox>
+          </StackPanel>
+         </Border>
+         <Border Background="{DynamicResource Base}" CornerRadius="12" Padding="14" Margin="4,0">
+          <StackPanel><TextBlock Style="{StaticResource Hint}" Text="Наработка"/>
+           <Viewbox Height="33" HorizontalAlignment="Left" StretchDirection="DownOnly" Margin="0,6,0,0"><TextBlock x:Name="SensorHours" FontSize="23" FontWeight="SemiBold"/></Viewbox>
+          </StackPanel>
+         </Border>
+         <Border Background="{DynamicResource Base}" CornerRadius="12" Padding="14" Margin="4,0">
+          <StackPanel><TextBlock Style="{StaticResource Hint}" Text="Ошибки чт. / зап."/>
+           <Viewbox Height="33" HorizontalAlignment="Left" StretchDirection="DownOnly" Margin="0,6,0,0"><TextBlock x:Name="SensorErrors" FontSize="23" FontWeight="SemiBold"/></Viewbox>
+          </StackPanel>
+         </Border>
+       </UniformGrid>
+       <StackPanel Grid.Row="1" Margin="0,0,0,5">
+        <Border Background="{DynamicResource Header}" CornerRadius="10" Padding="0,0,14,0">
+         <DockPanel>
+          <Border x:Name="GradeStripe" Width="5" CornerRadius="3" Margin="0,7,14,7"/>
+          <TextBlock Text="Состояние накопителя" FontWeight="SemiBold"/>
+          <TextBlock x:Name="OverallGrade" FontSize="20" FontWeight="Bold" Margin="18,9"/>
+          <TextBlock x:Name="HealthWarning" Style="{StaticResource Hint}" TextWrapping="Wrap" HorizontalAlignment="Right"/>
+         </DockPanel>
+        </Border>
+        <UniformGrid x:Name="CyclesPanel" Rows="1" Margin="12,10,0,0"><TextBlock x:Name="StartsText"/><TextBlock x:Name="ParksText"/></UniformGrid>
+       </StackPanel>
+       <DockPanel Grid.Row="2" Margin="0,8,0,12">
+        <TextBlock x:Name="RateScale" Style="{StaticResource Hint}" DockPanel.Dock="Right"/>
+        <TextBlock Text="Чтение   " Foreground="{DynamicResource Sky}"/><TextBlock x:Name="ReadRate" Style="{StaticResource Section}" Width="150"/>
+        <TextBlock Text="Запись   " Foreground="{DynamicResource Blue}"/><TextBlock x:Name="WriteRate" Style="{StaticResource Section}"/>
+       </DockPanel>
+       <Canvas Grid.Row="3" x:Name="SpeedCanvas" ClipToBounds="True"/>
+       <StackPanel Grid.Row="4">
+        <DockPanel Margin="0,6,0,18"><TextBlock Style="{StaticResource Hint}" Text="Последние 30 измерений"/><TextBlock HorizontalAlignment="Right" Style="{StaticResource Hint}" Text="Сейчас"/></DockPanel>
+        <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="Показатели SMART и состояние обновляются раз в минуту, пока открыта вкладка. Прочерк означает, что Windows не передала значение. Ошибки указаны без учёта исправленных."/>
+       </StackPanel>
+      </Grid>
+     </Grid>
      <Grid x:Name="AnalysisPanel" Margin="16" Visibility="Collapsed">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
       <DockPanel Margin="0,0,0,14">
