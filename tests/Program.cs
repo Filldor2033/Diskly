@@ -685,9 +685,22 @@ class Checks
         Check(hdd.Grade=="Отлично" && (hdd with {State=2}).Grade=="Плохо" && (hdd with{Parks=280000}).Grade=="Внимание" &&
             (disk with{State=5,Temp=null, Wear=null}).Grade=="Мало данных" && (disk with{ReadErrors=null}).Grade=="Хорошо","Disk health scale including mechanical cycles");
         Check(disk.Alert(null)==null && (disk with {Wear=9,ReadErrors=1}).Alert(disk)!=null,"Health deterioration");
+        byte[] ata=new byte[516];
+        ata[4]=16;ata[6]=5;ata[18]=194;ata[23]=39;ata[30]=197;ata[42]=198;ata[54]=9;ata[59]=85;
+        ata[515]=unchecked((byte)-ata.Sum(x=>(int)x));
+        var sata=DeviceSensors.DecodeAta(hdd with{Temp=null,Hours=null},ata);
+        Check(sata is {Temp:39,Hours:85,Reallocated:0,Pending:0,Uncorrectable:0} &&
+            (sata with{Pending=1}).Grade=="Внимание" && (sata with{PredictFailure=true}).Grade=="Плохо","SATA SMART sectors and failure prediction");
+        ata[23]++;
+        Check(DeviceSensors.DecodeAta(hdd,ata).Reallocated==null,"Invalid ATA checksum ignored");
+        byte[] raw=new byte[560];
+        raw[8]=3;raw[12]=2;raw[24]=40;raw[29]=2;raw[49]=59;raw[50]=1;raw[53]=14;raw[176]=44;
+        var measured=DeviceSensors.Decode(disk,raw);
+        Check(measured is {Temp:42,Wear:14,Hours:44,MediaErrors:0} && DeviceSensors.Decode(disk,raw[..80])==disk,"NVMe telemetry and truncated descriptor");
+        Check((disk with{Temp=null,Hours=null,Wear=null,ReadErrors=null,WriteErrors=null,Denied=true}).Grade=="Мало данных","Missing sensor access is not good health");
         bool stopped=false;
         window.ReadVitals=async (line,token)=>{
-            line("D"+System.Text.Json.JsonSerializer.Serialize(new[]{disk,hdd with{Temp=null,State=1}}));
+            line("D"+System.Text.Json.JsonSerializer.Serialize(new[]{disk,sata with{State=1}}));
             for(int i=0;i<36;i++) line("R"+System.Text.Json.JsonSerializer.Serialize(new[]{new DiskRate(0,MB*(5+i%13),MB*(3+i%7))}));
             try{await Task.Delay(Timeout.Infinite,token);} finally {stopped=true;}
         };
@@ -699,7 +712,7 @@ class Checks
         Find<ComboBox>("DiskSelect").SelectedIndex=1;
         Check(Find<TextBlock>("OverallGrade").Text=="Внимание" && Find<TextBlock>("ParksText").Text.Contains("300"),"HDD counters");
         Screenshot("hdd");
-        Check(Find<TextBlock>("SensorTemp").Text=="—" && Find<TextBlock>("HealthWarning").IsVisible && Find<Canvas>("SpeedCanvas").Children.Count==0,"Missing sensors and per-disk rates");
+        Check(Find<TextBlock>("SensorWear").Text=="0" && Find<TextBlock>("HealthWarning").IsVisible && Find<Canvas>("SpeedCanvas").Children.Count==0,"Mechanical sector counts and per-disk rates");
         Find<RadioButton>("Home").IsChecked=true;
         Wait(()=>stopped && Find<DockPanel>("ResultsView").IsVisible);
 
@@ -886,6 +899,26 @@ class Checks
     {
         try
         {
+            if(args is ["--sensors"])
+            {
+                foreach(bool helper in new[]{false,true})
+                {
+                    using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(45));
+                    bool received=false;
+                    void Report(string line)
+                    {
+                        if(line[0]!='D')return;
+                        foreach(var d in System.Text.Json.JsonSerializer.Deserialize<DiskVitals[]>(line[1..])!)
+                            Console.WriteLine($"Helper={helper} {d.Media} {d.Bus} denied={d.Denied} temp={d.Temp} wear={d.Wear} hours={d.Hours} realloc={d.Reallocated} pending={d.Pending} failed={d.Uncorrectable} health={d.Grade}");
+                        received=true;
+                        stop.Cancel();
+                    }
+                    try { (helper?DriveProbe.Helper(Report,stop.Token,false):DriveProbe.Stream(Report,stop.Token)).GetAwaiter().GetResult(); }
+                    catch(OperationCanceledException) when(received){}
+                    Check(received,"Read-only drive sensor query");
+                }
+                return 0;
+            }
             if (args is ["--readme"]){ReadmeExample();return 0;}
             if (args is ["--watch-only"])
             {

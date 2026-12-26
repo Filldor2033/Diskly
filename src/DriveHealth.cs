@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
@@ -10,7 +11,9 @@ namespace Diskly;
 
 internal record DiskVitals(int Number,string Name,string Volumes,string Bus,long Size,int State,
     int? Temp,int? Wear,long? Hours,long? ReadErrors,long? WriteErrors,string? Kind=null,
-    long? Starts=null,long? StartsMax=null,long? Parks=null,long? ParksMax=null,int? MaxTemp=null)
+    long? Starts=null,long? StartsMax=null,long? Parks=null,long? ParksMax=null,int? MaxTemp=null,
+    bool Denied=false,long? MediaErrors=null,int Critical=0,
+    bool? PredictFailure=null,long? Reallocated=null,long? Pending=null,long? Uncorrectable=null)
 {
     public string Label => $"Диск {Number}   ·   {Name}   {Volumes}";
     public override string ToString()=>Label;
@@ -26,18 +29,24 @@ internal record DiskVitals(int Number,string Name,string Volumes,string Bus,long
     {
         get
         {
-            if(State==2)return "Плохо";
+            if(State==2 || PredictFailure==true)return "Плохо";
             if(Alert(null)!=null)return "Внимание";
-            if(State!=0)return "Мало данных";
+            if(State!=0 || !HasValues)return "Мало данных";
             bool known=Mechanical ? StartUse<50 && ParkUse<50 : Used<50;
-            return known && ReadErrors==0 && WriteErrors==0 && Temp is >0 and <255 ? "Отлично" : "Хорошо";
+            return known && (MediaErrors==0 || (ReadErrors==0 && WriteErrors==0)) && Temp is >0 and <255 ? "Отлично" : "Хорошо";
         }
     }
-    public string Status => State switch { 0=>"В норме",1=>"Внимание",2=>"Сбой",_=>"Нет оценки" };
+    public bool HasValues=>PredictFailure!=null || Used!=null || Hours!=null || Parks!=null || Starts!=null ||
+        ReadErrors!=null || WriteErrors!=null || MediaErrors!=null;
     public string? Alert(DiskVitals? last)
     {
         List<string> messages=[];
-        if(State is 1 or 2) messages.Add("Windows сообщает о проблеме с накопителем");
+        if(State is 1 or 2) messages.Add("Драйвер сообщает о проблеме с накопителем");
+        if(PredictFailure==true)messages.Add("SMART предупреждает о возможном отказе");
+        if(Pending>0 || Uncorrectable>0)messages.Add("Есть нестабильные или неисправимые секторы");
+        if(Reallocated>0)messages.Add("Обнаружены переназначенные секторы");
+        if(Critical!=0)messages.Add("Критическое предупреждение NVMe");
+        if(MediaErrors>0)messages.Add("Ошибки целостности данных NVMe");
         if(Temp is >0 and <255 && MaxTemp is >0 and <255 && Temp>=MaxTemp)messages.Add("Достигнут предел температуры");
         if(Mechanical && StartUse>=90)messages.Add("Использовано ≥ 90 % циклов запуска");
         if(Mechanical && ParkUse>=90)messages.Add("Использовано ≥ 90 % циклов парковки");
@@ -67,11 +76,17 @@ internal static class DriveProbe
               $matchDisk=@($physical | Where-Object {($_.UniqueId -and $_.UniqueId -eq $d.UniqueId) -or ($_.DeviceId -eq [string]$d.Number -and $_.Size -eq $d.Size -and $_.FriendlyName -eq $d.FriendlyName)})
               $kind=if ($matchDisk.Count -eq 1) {[string]$matchDisk[0].MediaType} else {''}
               $r=$null
-              try {$r=Get-StorageReliabilityCounter -Disk $d -ErrorAction Stop} catch {}
+              $denied=$false
+              try {$r=Get-StorageReliabilityCounter -Disk $d -ErrorAction Stop}
+              catch {$denied=$_.FullyQualifiedErrorId -like 'MI RESULT 2,*' -or $_.Exception -is [UnauthorizedAccessException]}
+              if (!$r -and !$denied -and $matchDisk.Count -eq 1) {
+                try {$r=Get-StorageReliabilityCounter -PhysicalDisk $matchDisk[0] -ErrorAction Stop}
+                catch {$denied=$_.FullyQualifiedErrorId -like 'MI RESULT 2,*'}
+              }
               $letters=@(Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue | Where-Object DriveLetter | ForEach-Object {"$($_.DriveLetter):"})
               $state=switch ([string]$d.HealthStatus) { 'Healthy' {0} 'Warning' {1} 'Unhealthy' {2} '0' {0} '1' {1} '2' {2} default {5} }
               [pscustomobject]@{Number=$d.Number; Name=$d.FriendlyName; Volumes=($letters -join ' '); Bus=[string]$d.BusType;
-                Size=$d.Size; State=$state; Kind=$kind; MaxTemp=$r.TemperatureMax
+                Size=$d.Size; Denied=$denied; State=$state; Kind=$kind; MaxTemp=$r.TemperatureMax
                 Starts=$r.StartStopCycleCount; StartsMax=$r.StartStopCycleCountMax; Parks=$r.LoadUnloadCycleCount; ParksMax=$r.LoadUnloadCycleCountMax
                 Temp=$r.Temperature; Wear=$r.Wear; Hours=$r.PowerOnHours;
                 ReadErrors=$r.ReadErrorsUncorrected; WriteErrors=$r.WriteErrorsUncorrected}
@@ -88,6 +103,54 @@ internal static class DriveProbe
           Start-Sleep -Seconds 2
         }
         """;
+    static async Task Dispatch(string line,Action<string> update,CancellationToken token)
+    {
+        if(line.Length<=1 || line[1]!='[')return;
+        if(line[0]=='D')
+        {
+            var disks=JsonSerializer.Deserialize<DiskVitals[]>(line[1..])??[];
+            var enriched=await Task.Run(()=>disks.Select(DeviceSensors.Read).ToArray(),token);
+            token.ThrowIfCancellationRequested();
+            line="D"+JsonSerializer.Serialize(enriched);
+        }
+        update(line);
+    }
+
+    // Only the fixed sensor query runs under UAC. Diskly, its SQLite store and cleanup stay unelevated.
+    internal static Task WithPermission(Action<string> update,CancellationToken token)=>Helper(update,token,true);
+    internal static async Task Helper(Action<string> update,CancellationToken token,bool requestAdmin)
+    {
+        string name="DisklySensors"+Guid.NewGuid().ToString("N");
+        using var pipe=new NamedPipeServerStream(name,PipeDirection.In,1,PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
+        var exe=System.IO.Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
+        var start=new ProcessStartInfo(exe) {UseShellExecute=requestAdmin,CreateNoWindow=!requestAdmin,Verb=requestAdmin?"runas":"",WindowStyle=ProcessWindowStyle.Hidden,
+            WorkingDirectory=Environment.SystemDirectory};
+        string script="""
+            $ErrorActionPreference='Stop'
+            $env:PSModulePath="$PSHOME\Modules"
+            $p=[IO.Pipes.NamedPipeClientStream]::new('.', 'PIPE_NAME', [IO.Pipes.PipeDirection]::Out)
+            $p.Connect(8000)
+            $w=[IO.StreamWriter]::new($p, [Text.UTF8Encoding]::new($false))
+            $w.AutoFlush=$true
+            try {
+              & {
+            """ .Replace("PIPE_NAME",name)+"\n"+Command+"\n"+"""
+              } | ForEach-Object {$w.WriteLine([string]$_)}
+            } finally {$w.Dispose(); $p.Dispose()}
+            """;
+        foreach(string arg in new[]{"-NoLogo","-NoProfile","-NonInteractive","-Command",script})start.ArgumentList.Add(arg);
+        using var process=await Task.Run(()=>Process.Start(start),token)??throw new IOException();
+        await pipe.WaitForConnectionAsync(token).WaitAsync(TimeSpan.FromSeconds(15),token);
+        using var input=new StreamReader(pipe,Encoding.UTF8);
+        while(!token.IsCancellationRequested)
+        {
+            var line=await input.ReadLineAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(35),token);
+            if(line==null)throw new IOException();
+            await Dispatch(line,update,token);
+        }
+    }
+
     internal static async Task Stream(Action<string> update,CancellationToken token)
     {
         var exe=System.IO.Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
@@ -102,7 +165,7 @@ internal static class DriveProbe
             {
                 string? line=await process.StandardOutput.ReadLineAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(35),token);
                 if(line==null) throw new IOException();
-                if(line.Length>1 && line[1]=='[') update(line);
+                await Dispatch(line,update,token);
             }
         }
         finally
@@ -127,18 +190,41 @@ public partial class MainWindow
         HealthPanel.Visibility=Visibility.Collapsed;
     }
 
-    async void OpenHealth()
+    bool elevatedSensors;
+    void MoreSensors(object sender,RoutedEventArgs e)
     {
+        if(!HealthPanel.IsVisible)return;
+        StopHealth();
+        OpenHealth(true);
+    }
+
+    async void OpenHealth(bool elevated=false,string? note=null)
+    {
+        elevatedSensors=elevated;
+        SensorAccess.Visibility=Visibility.Collapsed;
         Heading.Text="Состояние накопителей";
         HealthPanel.Visibility=Visibility.Visible;
         VitalsBody.Visibility=Visibility.Collapsed;
         HealthStatus.Text="Запрашиваем показатели Windows…";
         DiskSelect.ItemsSource=null;
         using var cts=probing=new CancellationTokenSource();
-        try { await ReadVitals(line=>{if(!cts.IsCancellationRequested) ReceiveReading(line);},cts.Token); }
+        try
+        {
+            Func<Action<string>,CancellationToken,Task> read=elevated ? DriveProbe.WithPermission : ReadVitals;
+            await read(line=>{
+                if(cts.IsCancellationRequested)return;
+                ReceiveReading(line);
+                if(note!=null && line.StartsWith('D')) {SensorMessage.Text=note;note=null;}
+            },cts.Token);
+        }
         catch(OperationCanceledException) when(cts.IsCancellationRequested) {}
         catch(Exception) when(!cts.IsCancellationRequested)
         {
+            if(elevated)
+            {
+                OpenHealth(false,"Расширенный доступ не получен. Показаны доступные данные. Для повторной попытки нажмите «Подробнее SMART».");
+                return;
+            }
             VitalsBody.Visibility=Visibility.Collapsed;
             HealthStatus.Text="Windows не вернула показатели. Проверьте доступ к службам хранения и нажмите «Обновить».";
         }
@@ -188,16 +274,24 @@ public partial class MainWindow
         if(reset) ResetRates("Ожидание данных…");
         VitalsBody.Visibility=Visibility.Visible;
         HealthStatus.Text=$"{disk.Media}   ·   {disk.Bus}   ·   {Display.Size(disk.Size)}   ·   Показатели на {DateTime.Now:HH:mm:ss}";
-        HealthGrade.Text=disk.Status;
-        HealthGrade.SetResourceReference(TextBlock.ForegroundProperty,disk.State switch {0=>"Decrease",1 or 2=>"Increase",_=>"Muted"});
+        bool ata=disk.Reallocated!=null || disk.Pending!=null || disk.Uncorrectable!=null;
+        bool direct=ata||disk.MediaErrors!=null;
+        SensorAccess.Visibility=Show(!elevatedSensors && !direct && (disk.Denied||!disk.HasValues));
+        SensorMessage.Text=ata ? "SMART · Счётчики секторов зависят от модели HDD. Общий процент износа по ним не вычисляется." :
+            disk.MediaErrors!=null ? "SMART · NVMe   ·   Износ показывает использованную долю ресурса. Показания обновляются каждую минуту." :
+            disk.Denied ? "Нет доступа к части датчиков. Кнопка запросит права только для чтения SMART, пока открыта вкладка." :
+            disk.HasValues ? "Показания обновляются раз в минуту. Прочерк означает, что драйвер не передал значение." :
+            "Устройство или драйвер не предоставили показатели SMART. Срок службы оценить нельзя.";
         SensorTemp.Text=disk.Temp is >0 and <255 ? $"{disk.Temp} °C":"—";
-        WearTitle.Text=disk.Kind is "HDD" or "SSD" ? "Износ "+disk.Media : "Износ";
-        SensorWear.Text=disk.Used is int wear ? $"{wear} %":"—";
+        WearTitle.Text=ata ? "Переназначено секторов" : disk.Kind is "HDD" or "SSD" ? "Износ "+disk.Media : "Износ";
+        SensorWear.Text=ata ? disk.Reallocated?.ToString()??"—" : disk.Used is int wear ? $"{wear} %":"—";
         CyclesPanel.Visibility=Show(disk.Mechanical);
         StartsText.Text="Пуски и остановки    "+DiskVitals.Cycles(disk.Starts,disk.StartsMax);
         ParksText.Text="Парковки головок    "+DiskVitals.Cycles(disk.Parks,disk.ParksMax);
         SensorHours.Text=disk.Hours is >=0 ? $"{disk.Hours:N0} ч":"—";
-        SensorErrors.Text=$"{disk.ReadErrors?.ToString()??"—"}  /  {disk.WriteErrors?.ToString()??"—"}";
+        ErrorLabel.Text=ata ? "Ожидают / неисправимы" : disk.MediaErrors!=null?"Ошибки носителя":"Ошибки чт. / зап.";
+        ErrorLabel.ToolTip=ata?"Секторы, ожидающие переназначения / неисправимые секторы":"Неисправленные ошибки";
+        SensorErrors.Text=ata ? $"{disk.Pending?.ToString()??"—"}  /  {disk.Uncorrectable?.ToString()??"—"}" : disk.MediaErrors?.ToString()??$"{disk.ReadErrors?.ToString()??"—"}  /  {disk.WriteErrors?.ToString()??"—"}";
         var warning=disk.Alert(previousDisks.GetValueOrDefault(disk.Number));
         var grade=disk.Grade;
         if(warning!=null && grade!="Плохо") grade="Внимание";
@@ -205,8 +299,8 @@ public partial class MainWindow
         string color=grade switch { "Плохо"=>"Increase","Внимание"=>"Warm","Мало данных"=>"Muted",_=>"Decrease" };
         OverallGrade.SetResourceReference(TextBlock.ForegroundProperty,color);
         GradeStripe.SetResourceReference(Border.BackgroundProperty,color);
-        HealthWarning.Text=warning??(disk.State!=0 ? "Windows не сообщила состояние устройства" :
-            grade=="Отлично" ? "Ошибок нет, доступные показатели в норме" : "Windows не сообщает о проблемах");
+        HealthWarning.Text=warning??(grade=="Мало данных" ? "Недостаточно данных для оценки накопителя" :
+            grade=="Отлично" ? "Ошибок нет, доступные показатели в норме" : "По доступным показателям нет предупреждений");
 
     }
     void ResetRates(string message)

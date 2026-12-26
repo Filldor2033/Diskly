@@ -200,11 +200,6 @@
        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
        <UniformGrid Rows="1" Margin="-4,20,-4,12">
          <Border Background="{DynamicResource Base}" CornerRadius="12" Padding="14" Margin="4,0">
-          <StackPanel><TextBlock Style="{StaticResource Hint}" Text="Состояние Windows"/>
-           <Viewbox Height="33" HorizontalAlignment="Left" StretchDirection="DownOnly" Margin="0,6,0,0"><TextBlock x:Name="HealthGrade" FontSize="23" FontWeight="SemiBold"/></Viewbox>
-          </StackPanel>
-         </Border>
-         <Border Background="{DynamicResource Base}" CornerRadius="12" Padding="14" Margin="4,0">
           <StackPanel><TextBlock Style="{StaticResource Hint}" Text="Температура"/>
            <Viewbox Height="33" HorizontalAlignment="Left" StretchDirection="DownOnly" Margin="0,6,0,0"><TextBlock x:Name="SensorTemp" FontSize="23" FontWeight="SemiBold"/></Viewbox>
           </StackPanel>
@@ -220,7 +215,7 @@
           </StackPanel>
          </Border>
          <Border Background="{DynamicResource Base}" CornerRadius="12" Padding="14" Margin="4,0">
-          <StackPanel><TextBlock Style="{StaticResource Hint}" Text="Ошибки чт. / зап."/>
+          <StackPanel><TextBlock Style="{StaticResource Hint}" x:Name="ErrorLabel" Text="Ошибки чт. / зап."/>
            <Viewbox Height="33" HorizontalAlignment="Left" StretchDirection="DownOnly" Margin="0,6,0,0"><TextBlock x:Name="SensorErrors" FontSize="23" FontWeight="SemiBold"/></Viewbox>
           </StackPanel>
          </Border>
@@ -244,7 +239,10 @@
        <Canvas Grid.Row="3" x:Name="SpeedCanvas" ClipToBounds="True"/>
        <StackPanel Grid.Row="4">
         <DockPanel Margin="0,6,0,18"><TextBlock Style="{StaticResource Hint}" Text="Последние 30 измерений"/><TextBlock HorizontalAlignment="Right" Style="{StaticResource Hint}" Text="Сейчас"/></DockPanel>
-        <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="Показатели SMART и состояние обновляются раз в минуту, пока открыта вкладка. Прочерк означает, что Windows не передала значение. Ошибки указаны без учёта исправленных."/>
+        <DockPanel>
+         <Button DockPanel.Dock="Right" x:Name="SensorAccess" Click="MoreSensors" Content="Подробнее SMART" ToolTip="Запросить права администратора только для чтения датчиков" Margin="12,0,0,0"/>
+         <TextBlock x:Name="SensorMessage" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+        </DockPanel>
        </StackPanel>
       </Grid>
      </Grid>
