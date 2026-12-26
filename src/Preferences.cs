@@ -86,6 +86,17 @@ internal static class ExplorerMenu
 
 public partial class MainWindow
 {
+    internal record Accent(string Name,string Key,string Dark,string Light,string DarkFill,string LightFill)
+    {
+        public DrawingImage Logo=>(DrawingImage)Application.Current.FindResource(Key);
+        public SolidColorBrush Border=>new((Color)ColorConverter.ConvertFromString(Dark));
+    }
+    static readonly Accent[] accents=[
+        new("Мандарин","Logo","#FF985E","#B7440B","#392B24","#FFF0E6"),
+        new("Мята","LogoMint","#59D8B1","#006D58","#173930","#DCF7EF"),
+        new("Лазурь","LogoAzure","#83BAFF","#215DB0","#203550","#DEECFF"),
+        new("Янтарь","LogoAmber","#FFCF62","#915700","#413620","#FFF0CB")
+    ];
     Preferences prefs=new();
     readonly List<string> exclusions=[];
     void InitPreferences()
@@ -114,15 +125,23 @@ public partial class MainWindow
     }
     void Tint()
     {
+        var accent=accents[prefs.Accent];
+        var logo=accent.Logo;
+        if(!ReferenceEquals(Icon,logo))
+        {
+            Icon=BrandMark.Source=logo;
+            if(tray!=null)
+            {
+                var old=trayIcon;
+                tray.Icon=trayIcon=BrandIcon.Small(logo);
+                old?.Dispose();
+            }
+        }
         if(prefs.Accent==0)return;
-        string[] dark=["","#59D8B1","#83BAFF","#FFCF62"];
-        string[] pale=["","#006D58","#215DB0","#915700"];
-        string[] bgDark=["","#173930","#203550","#413620"];
-        string[] bgLight=["","#DCF7EF","#DEECFF","#FFF0CB"];
         var palette=Application.Current.Resources.MergedDictionaries[0];
         void Replace(string key,string color)=>palette[key]=new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
-        Replace("Blue",(light?pale:dark)[prefs.Accent]);
-        Replace("Selected",(light?bgLight:bgDark)[prefs.Accent]);
+        Replace("Blue",light?accent.Light:accent.Dark);
+        Replace("Selected",light?accent.LightFill:accent.DarkFill);
         Replace("OnAccent",light?"#FFFFFF":"#131820");
     }
     void OpenOptions()
@@ -167,7 +186,7 @@ public partial class MainWindow
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if(patterns.Any(m=>m.IndexOfAny(['\\','/',':','"','<','>','|'])>=0 || m.All(c=>c=='*') || m=="*.*"))
                 throw new IOException("Введите имена или маски файлов через точку с запятой. Для папок используйте кнопку «Добавить».");
-            var value=new Preferences(AccentChoice.SelectedIndex,CountChoice.SelectedIndex+1,Slim.IsChecked==true,
+            var value=new Preferences(AccentChoice.SelectedIndex<0?prefs.Accent:AccentChoice.SelectedIndex,CountChoice.SelectedIndex+1,Slim.IsChecked==true,
                 CircleChoice.IsChecked==true,exclusions.ToArray(),patterns);
             if(Integration.IsEnabled && Integration.IsChecked!=ExplorerMenu.Installed()) ExplorerMenu.Change(Integration.IsChecked==true);
             value.Save(store.DataFolder);

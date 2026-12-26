@@ -159,7 +159,7 @@ public partial class MainWindow
     void EnsureTray()
     {
         if(tray!=null)return;
-        trayIcon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)??System.Drawing.SystemIcons.Application;
+        trayIcon=BrandIcon.Small(Icon);
         tray=new Forms.NotifyIcon{Icon=trayIcon,Text="Diskly · открыть окно",Visible=true};
         tray.MouseClick+=(_,e)=>{if(e.Button==Forms.MouseButtons.Left)RestoreWindow();};
         tray.BalloonTipClicked+=(_,_)=>

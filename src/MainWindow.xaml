@@ -90,7 +90,7 @@
   <Border DockPanel.Dock="Top" x:Name="TopBar" CornerRadius="17,17,0,0" Background="{DynamicResource Header}" BorderBrush="{DynamicResource Edge}" BorderThickness="0,0,0,1" Padding="25,0,11,0" Height="65">
    <DockPanel>
     <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
-     <Image Source="{StaticResource Logo}" Width="36" Height="36"/>
+     <Image x:Name="BrandMark" Source="{StaticResource Logo}" Width="36" Height="36"/>
      <TextBlock Text="Diskly" FontSize="23" FontWeight="Bold" Margin="9,0,0,2"/>
      <TextBlock Text="0.9" Margin="6,4,0,0" Style="{StaticResource Hint}" FontSize="12"/>
     </StackPanel>
@@ -197,8 +197,33 @@
        <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
        <StackPanel>
         <TextBlock Text="Внешний вид" Style="{StaticResource Section}" Margin="0,0,0,12"/>
-        <TextBlock Text="Акцентный цвет" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
-        <ComboBox x:Name="AccentChoice"/>
+        <TextBlock Text="Акцентный цвет и логотип" Style="{StaticResource Hint}" Margin="0,0,0,8"/>
+        <ListBox x:Name="AccentChoice" Margin="-3,0" ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Акцентный цвет и логотип">
+         <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+         <ListBox.ItemContainerStyle>
+          <Style TargetType="ListBoxItem">
+           <Setter Property="Cursor" Value="Hand"/>
+           <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+           <Setter Property="Template"><Setter.Value>
+            <ControlTemplate TargetType="ListBoxItem">
+             <Border x:Name="Tile" CornerRadius="10" Margin="3,0" Padding="3,9" Background="{DynamicResource Base}" BorderThickness="1.5" BorderBrush="Transparent">
+              <StackPanel>
+               <Image Source="{Binding Logo}" Width="34" Height="34"/>
+               <TextBlock Text="{Binding Name}" FontSize="12" Margin="0,5,0,0" HorizontalAlignment="Center"/>
+              </StackPanel>
+             </Border>
+             <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+              <Trigger Property="IsSelected" Value="True">
+               <Setter TargetName="Tile" Property="BorderBrush" Value="{Binding Border}"/>
+               <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Header}"/>
+              </Trigger>
+             </ControlTemplate.Triggers>
+            </ControlTemplate>
+           </Setter.Value></Setter>
+          </Style>
+         </ListBox.ItemContainerStyle>
+        </ListBox>
         <TextBlock Text="Карточек дисков в обзоре" Style="{StaticResource Hint}" Margin="0,14,0,5"/>
         <ComboBox x:Name="CountChoice"/>
         <CheckBox x:Name="Slim" Content="Компактное окно" Margin="0,20,0,12"/>
@@ -299,7 +324,7 @@
        <DockPanel x:Name="MapPanel" Margin="0,0,14,0">
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
          <Button x:Name="MapUp" Click="ParentMap" Style="{StaticResource Link}" ToolTip="На уровень выше"><Viewbox Width="19" Height="19" Margin="0"><Path Style="{StaticResource Icon}" Data="{StaticResource iPrev}" /></Viewbox></Button>
-         <Button DockPanel.Dock="Right" x:Name="ChangeMap" Style="{StaticResource Link}" Click="FlipMap" Content="По кругу"/>
+         <Button DockPanel.Dock="Right" x:Name="ChangeMap" Style="{StaticResource Link}" Click="FlipMap" Content="Круговая"/>
          <TextBlock x:Name="MapLocation" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
         <Canvas x:Name="Mosaic" ClipToBounds="True" SizeChanged="MapResized"/>

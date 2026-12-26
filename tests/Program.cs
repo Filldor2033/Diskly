@@ -261,34 +261,8 @@ class Checks
 
     static void ExportIcon()
     {
-        var image = (DrawingImage)Application.Current.FindResource("Logo");
-        int[] sizes = [16, 24, 32, 48, 64, 128, 256];
-        using var output = new BinaryWriter(File.Create(Path.Combine(work, "Diskly.ico")));
-        output.Write((short)0);
-        output.Write((short)1);
-        output.Write((short)sizes.Length);
-        int offset = 6 + 16 * sizes.Length;
-        using var images = new MemoryStream();
-        foreach (var size in sizes)
-        {
-            var drawing = new DrawingVisual();
-            using (var context = drawing.RenderOpen()) context.DrawImage(image, new Rect(0,0,size,size));
-            var bitmap = new RenderTargetBitmap(size,size,96,96,PixelFormats.Pbgra32);
-            bitmap.Render(drawing);
-            var png = new PngBitmapEncoder();
-            png.Frames.Add(BitmapFrame.Create(bitmap));
-            using var buffer = new MemoryStream();
-            png.Save(buffer);
-            output.Write((byte)size);
-            output.Write((byte)size);
-            output.Write((short)0);
-            output.Write((short)1);
-            output.Write((short)32);
-            output.Write((int)buffer.Length);
-            output.Write(offset + (int)images.Length);
-            buffer.WriteTo(images);
-        }
-        output.Write(images.ToArray());
+        using var output=File.Create(Path.Combine(work,"Diskly.ico"));
+        BrandIcon.Write((DrawingImage)Application.Current.FindResource("Logo"),output,[16,24,32,48,64,128,256]);
     }
 
     static Storage lab=null!;
@@ -787,14 +761,32 @@ class Checks
         Wait(()=>stopped && Find<DockPanel>("ResultsView").IsVisible);
 
         Find<RadioButton>("PrefsTab").IsChecked=true;
-        Find<ComboBox>("AccentChoice").SelectedIndex=1;
+        var choices=Find<ListBox>("AccentChoice");
+        var samples=new HashSet<string>();
+        foreach(int i in new[]{0,2,3,1})
+        {
+            choices.SelectedIndex=i;
+            Press("ApplyOptions");
+            var current=(MainWindow.Accent)choices.SelectedItem;
+            using var small=BrandIcon.Small(current.Logo);
+            using var buffer=new MemoryStream();
+            small.Save(buffer);
+            samples.Add(Convert.ToBase64String(buffer.ToArray()));
+            Check(ReferenceEquals(window.Icon,current.Logo) && ReferenceEquals(Find<Image>("BrandMark").Source,current.Logo)
+                && Preferences.Load(db.DataFolder).Accent==i,"Matching logo for "+current.Name);
+        }
+        Check(samples.Count==4,"Four distinct notification area icons");
+        Press("Theme");
+        Check(ReferenceEquals(window.Icon,Application.Current.FindResource("LogoMint")),"Logo survives theme change");
+        Screenshot("accent-light");
+        Press("Theme");
         Find<ComboBox>("CountChoice").SelectedIndex=1;
         Find<CheckBox>("Slim").IsChecked=true;
         Press("ApplyOptions");
         Wait(()=>Find<UniformGrid>("Drives").Columns==2);
         Check(window.Width==880 && Preferences.Load(db.DataFolder).Accent==1,"Personalization persistence and compact layout");
         Screenshot("options");
-        Find<ComboBox>("AccentChoice").SelectedIndex=0;
+        choices.SelectedIndex=0;
         Find<ComboBox>("CountChoice").SelectedIndex=2;
         Find<CheckBox>("Slim").IsChecked=false;
         Press("ApplyOptions");
@@ -841,6 +833,7 @@ class Checks
         Find<RadioButton>("Study").IsChecked = true;
         Wait(() => Find<Grid>("AnalysisPanel").IsVisible && Find<Canvas>("Mosaic").Children.Count > 0);
         Screenshot("map");
+        Check(Find<Button>("ChangeMap").Content.ToString()=="Круговая","Circular map button label");
         Press("ChangeMap");
         Check(Find<Canvas>("Mosaic").Children.OfType<System.Windows.Shapes.Path>().Any(),"Circular map");
         Screenshot("ring");

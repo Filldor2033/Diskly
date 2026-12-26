@@ -34,19 +34,73 @@
   <Setter Property="StrokeLineJoin" Value="Round"/>
   <Setter Property="Width" Value="24"/><Setter Property="Height" Value="24"/>
  </Style>
+ <Geometry x:Key="LogoBounds">M0 0H64V64H0Z</Geometry>
+ <Geometry x:Key="LogoShell">M5 10 Q5 3 12 3 H32 A29 29 0 0 1 32 61 H12 Q5 61 5 54 Z</Geometry>
+ <Geometry x:Key="LogoHub">M53 32 A21 21 0 1 1 11 32 A21 21 0 1 1 53 32</Geometry>
+ <Geometry x:Key="LogoDial">M32 15 A17 17 0 0 1 49 32 H39 A7 7 0 0 0 32 25 Z</Geometry>
+ <Geometry x:Key="LogoCenter">M15 32 A17 17 0 0 1 29 15.26 V25.7 A7 7 0 0 0 25 32 Z M35.5 32 A3.5 3.5 0 1 1 28.5 32 A3.5 3.5 0 1 1 35.5 32</Geometry>
+ <Geometry x:Key="LogoNeedle">M14 48 L28 37 L25 43 L16 51 Z</Geometry>
+ <DrawingGroup x:Key="LogoFace">
+  <GeometryDrawing Brush="#202023" Geometry="{StaticResource LogoHub}"/>
+  <GeometryDrawing Brush="#FFFCF6" Geometry="{StaticResource LogoDial}"/>
+ </DrawingGroup>
  <DrawingImage x:Key="Logo">
   <DrawingImage.Drawing>
    <DrawingGroup>
-    <GeometryDrawing Brush="Transparent" Geometry="M0 0H64V64H0Z"/>
-    <GeometryDrawing Geometry="M5 10 Q5 3 12 3 H32 A29 29 0 0 1 32 61 H12 Q5 61 5 54 Z">
+    <GeometryDrawing Brush="Transparent" Geometry="{StaticResource LogoBounds}"/>
+    <GeometryDrawing Geometry="{StaticResource LogoShell}">
      <GeometryDrawing.Brush><LinearGradientBrush StartPoint=".15,0" EndPoint=".85,1">
       <GradientStop Color="#FFDA83" Offset="0"/><GradientStop Color="#FF854A" Offset=".62"/><GradientStop Color="#EF4B24" Offset="1"/>
      </LinearGradientBrush></GeometryDrawing.Brush>
     </GeometryDrawing>
-    <GeometryDrawing Brush="#202023" Geometry="M53 32 A21 21 0 1 1 11 32 A21 21 0 1 1 53 32"/>
-    <GeometryDrawing Brush="#FFFCF6" Geometry="M32 15 A17 17 0 0 1 49 32 H39 A7 7 0 0 0 32 25 Z"/>
-    <GeometryDrawing Brush="#FF9F50" Geometry="M15 32 A17 17 0 0 1 29 15.26 V25.7 A7 7 0 0 0 25 32 Z M35.5 32 A3.5 3.5 0 1 1 28.5 32 A3.5 3.5 0 1 1 35.5 32"/>
-    <GeometryDrawing Brush="#FF9F50" Geometry="M14 48 L28 37 L25 43 L16 51 Z"/>
+    <StaticResource ResourceKey="LogoFace"/>
+    <GeometryDrawing Brush="#FF9F50" Geometry="{StaticResource LogoCenter}"/>
+    <GeometryDrawing Brush="#FF9F50" Geometry="{StaticResource LogoNeedle}"/>
+   </DrawingGroup>
+  </DrawingImage.Drawing>
+ </DrawingImage>
+ <DrawingImage x:Key="LogoMint">
+  <DrawingImage.Drawing>
+   <DrawingGroup>
+    <GeometryDrawing Brush="Transparent" Geometry="{StaticResource LogoBounds}"/>
+    <GeometryDrawing Geometry="{StaticResource LogoShell}">
+     <GeometryDrawing.Brush><LinearGradientBrush StartPoint=".15,0" EndPoint=".85,1">
+      <GradientStop Color="#B9FFDC" Offset="0"/><GradientStop Color="#59D8B1" Offset=".62"/><GradientStop Color="#06987B" Offset="1"/>
+     </LinearGradientBrush></GeometryDrawing.Brush>
+    </GeometryDrawing>
+    <StaticResource ResourceKey="LogoFace"/>
+    <GeometryDrawing Brush="#59D8B1" Geometry="{StaticResource LogoCenter}"/>
+    <GeometryDrawing Brush="#59D8B1" Geometry="{StaticResource LogoNeedle}"/>
+   </DrawingGroup>
+  </DrawingImage.Drawing>
+ </DrawingImage>
+ <DrawingImage x:Key="LogoAzure">
+  <DrawingImage.Drawing>
+   <DrawingGroup>
+    <GeometryDrawing Brush="Transparent" Geometry="{StaticResource LogoBounds}"/>
+    <GeometryDrawing Geometry="{StaticResource LogoShell}">
+     <GeometryDrawing.Brush><LinearGradientBrush StartPoint=".15,0" EndPoint=".85,1">
+      <GradientStop Color="#BDEBFF" Offset="0"/><GradientStop Color="#69B4FF" Offset=".62"/><GradientStop Color="#2165D7" Offset="1"/>
+     </LinearGradientBrush></GeometryDrawing.Brush>
+    </GeometryDrawing>
+    <StaticResource ResourceKey="LogoFace"/>
+    <GeometryDrawing Brush="#83BAFF" Geometry="{StaticResource LogoCenter}"/>
+    <GeometryDrawing Brush="#83BAFF" Geometry="{StaticResource LogoNeedle}"/>
+   </DrawingGroup>
+  </DrawingImage.Drawing>
+ </DrawingImage>
+ <DrawingImage x:Key="LogoAmber">
+  <DrawingImage.Drawing>
+   <DrawingGroup>
+    <GeometryDrawing Brush="Transparent" Geometry="{StaticResource LogoBounds}"/>
+    <GeometryDrawing Geometry="{StaticResource LogoShell}">
+     <GeometryDrawing.Brush><LinearGradientBrush StartPoint=".15,0" EndPoint=".85,1">
+      <GradientStop Color="#FFF1A3" Offset="0"/><GradientStop Color="#FFCD42" Offset=".62"/><GradientStop Color="#EB9018" Offset="1"/>
+     </LinearGradientBrush></GeometryDrawing.Brush>
+    </GeometryDrawing>
+    <StaticResource ResourceKey="LogoFace"/>
+    <GeometryDrawing Brush="#FFCF62" Geometry="{StaticResource LogoCenter}"/>
+    <GeometryDrawing Brush="#FFCF62" Geometry="{StaticResource LogoNeedle}"/>
    </DrawingGroup>
   </DrawingImage.Drawing>
  </DrawingImage>
