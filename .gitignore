@@ -33,6 +33,8 @@ publish/
 *.zip
 *.rar
 *.7z
+*.msi
+*.wixpdb
 *.exe
 *.dll
 *.pdb

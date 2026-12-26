@@ -1,4 +1,4 @@
-param([switch]$Offline,[switch]$SideBySide)
+param([switch]$Offline,[switch]$SideBySide,[switch]$Installer)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
@@ -60,3 +60,4 @@ public static class DisklyShellNotify {
 [DisklyShellNotify]::SHChangeNotify(0x2000,0x0005,"$PWD\$target\Diskly.exe",[IntPtr]::Zero)
 if (-not $SideBySide) { Copy-Item -LiteralPath $archive -Destination release\Diskly-win-x64.zip -Force }
 Get-Item $target\Diskly.exe, "release\Diskly-$tag-win-x64.zip"
+if($Installer){ & .\installer.ps1 -Source $stage -Offline:$Offline }
