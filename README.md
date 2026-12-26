@@ -37,4 +37,26 @@ Diskly работает локально. При сканировании фай
 
 ---
 
-[История версий](CHANGELOG.md) · [Планы](ROADMAP.md) · [Сборка и тесты](BUILD.md) · [Лицензия GPLv3](LICENSE)
+[История версий](CHANGELOG.md) · [Планы](ROADMAP.md) · [Сборка и тесты](BUILD.md)
+
+---
+
+## 📄 Лицензия
+
+<div align="center">
+
+Diskly распространяется под лицензией [**GPL-3.0**](LICENSE).
+
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=for-the-badge&logo=gnu&logoColor=white)](https://www.gnu.org/licenses/gpl-3.0)
+
+<sub>Diskly — независимая утилита для анализа дискового пространства в Windows.</sub>
+
+</div>
+
+---
+
+<div align="center">
+
+### ⭐ Если вам понравился проект, поставьте звёздочку на GitHub!
+
+</div>
