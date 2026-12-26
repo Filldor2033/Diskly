@@ -35,6 +35,33 @@ class Checks
         file.SetLength(size);
         if(size>=MB)temporarySamples.Add(path);
     }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,SetLastError=true)]
+    static extern bool CreateHardLinkW(string newName,string existingName,IntPtr security);
+
+    static void SimulationChecks()
+    {
+        var dir=Directory.CreateDirectory(Path.Combine(work,"simulated")).FullName;
+        var lab=new Storage(Path.Combine(work,"sim-data"));
+        var source=Path.Combine(dir,"a.bin");
+        File.WriteAllBytes(source,new byte[65536]);
+        bool linked=CreateHardLinkW(Path.Combine(dir,"b.bin"),source,IntPtr.Zero);
+        File.WriteAllText(Path.Combine(dir,"change.txt"),"before");
+        File.WriteAllText(Path.Combine(dir,"protected.txt"),"safe");
+        lab.Scan(dir,new Capture(_=>{}),default);
+        var snap=lab.History().Single();
+        var rows=lab.Catalog(snap,default);
+        File.AppendAllText(Path.Combine(dir,"change.txt"),"!");
+        List<MarkSet> sets=[new("A",["a.bin"]),new("B",rows.Select(f=>f.Relative).ToArray())];
+        var plans=Simulation.Evaluate(snap,rows,sets,[Path.Combine(dir,"protected.txt")],new Progress<string>(),default);
+        Check(plans[1].Skipped==2 && File.Exists(source),"Simulation excludes changed and protected files");
+        if(linked)Check(plans[0].Gain==0 && plans[1].LinkPaths==2 &&
+            plans[1].Gain==Inspection.Measure(source)!.Value.Bytes,"Partial and complete hard-link selections counted once");
+        Check(plans[1].After(100,300,true)==100 && plans[1].After(100,300,false)<=300,"Recycle bin and capacity limit");
+        Check(Simulation.Need("10,25","0.5",out var bytes)&&bytes==11008L*MB&&!Simulation.Need("-4","0",out _),"Game budget and decimal inputs");
+        try {Simulation.Evaluate(snap,rows,sets,[],new Progress<string>(),new CancellationToken(true));throw new Exception("Simulation not cancelled");}
+        catch(OperationCanceledException){Check(true,"Simulation cancellation");}
+    }
+
     static void Core()
     {
         db = new Storage(Path.Combine(work, "db"));
@@ -105,6 +132,7 @@ class Checks
         var scans=prefsStore.History();
         Check(scans[0].Files==1 && scans[0].Missed==2 && Preferences.Load(prefsDir).Compact,"Scoped exclusion and case insensitive wildcard");
         Check(prefsStore.Read(scans[0],scans[1],false,default).Count(Change.All)==0,"Exclusions do not fabricate losses");
+        SimulationChecks();
         StorageTest();
         RecycleTest(work,false);
     }
@@ -599,6 +627,33 @@ class Checks
         Wait(()=>Find<Grid>("CleanupPanel").IsVisible && Find<ListBox>("CleanFiles").Items.Count==5);
         Check(true,"Selection persisted across restart");
         Screenshot("selected-small");
+        bool simulated=false;
+        var waitDialog=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(30)};
+        waitDialog.Tick+=(_,_)=>{
+            if(Application.Current.Windows.OfType<SimulationDialog>().FirstOrDefault() is not {} preview)return;
+            waitDialog.Stop();
+            preview.PlanName.Text="Без рабочих проектов";
+            preview.AddPlan.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            simulated=preview.Plans.Items.Count==2 && preview.Choice?.Name=="Без рабочих проектов";
+            preview.ApplyChoice.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        };
+        waitDialog.Start();
+        Press("SimulationButton");
+        Wait(()=>simulated && Find<Grid>("CleanupPanel").IsVisible);
+        Check(Find<ListBox>("CleanFiles").Items.Count==5 && !Application.Current.Windows.OfType<BatchDialog>().Any(),"Transfer scenario to marks without deleting");
+        var demoFiles=lab.Catalog(lab.History()[0],default).Take(5).ToArray();
+        const long gib=1L<<30;
+        List<SpacePlan> examples=[new("Текущие галочки",demoFiles,16*gib,1,2,0,true),
+            new("Кэш и загрузки",demoFiles,9*gib,0,0,0,false),new("Добавить старые сборки",demoFiles,30*gib,0,2,0,false)];
+        var previewWindow=new SimulationDialog(examples.Skip(1).Select(a=>a.Save(a.Name)).ToList(),examples,98*gib,256*gib,@"D:\   ·   Тестовые данные"){Owner=window,ShowInTaskbar=false};
+        previewWindow.Show();
+        previewWindow.Plans.SelectedIndex=2;
+        Check(previewWindow.AfterSpace.Text=="128 ГБ" && previewWindow.GameVerdict.Text.Contains("8 ГБ"),"Scenario comparison and game headroom");
+        Screenshot("simulation",previewWindow);
+        previewWindow.BinOnly.IsChecked=true;
+        previewWindow.BinOnly.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Check(previewWindow.AfterSpace.Text=="98 ГБ" && previewWindow.GameVerdict.Text.Contains("22 ГБ"),"Recycle bin changes game forecast");
+        previewWindow.Close();
         var snap=lab.History().First();
         var dlg=new BatchDialog(Batch.Check(snap,lab.Catalog(snap,default).Take(4),[],new Progress<string>(),default)){Owner=window,ShowInTaskbar=false};
         dlg.Show();Screenshot("batch",dlg);

@@ -21,13 +21,16 @@ internal static class Inspection
     static extern uint GetCompressedFileSizeW(string path,out uint high);
 
     static bool SingleLink(SafeFileHandle h) => GetFileInformationByHandle(h,out var info)&&info.Links==1;
-    internal static long? Allocated(string path)
+    internal readonly record struct Footprint(uint Volume,ulong Index,uint Links,long Bytes);
+    internal static Footprint? Measure(string path)
     {
         using var handle=File.OpenHandle(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
-        if(!SingleLink(handle))return null;
+        if(!GetFileInformationByHandle(handle,out var info)||info.Links==0)return null;
         var low=GetCompressedFileSizeW(path,out uint high);
-        return low==uint.MaxValue && Marshal.GetLastPInvokeError()!=0 ? null : ((long)high<<32)|low;
+        if(low==uint.MaxValue && Marshal.GetLastPInvokeError()!=0)return null;
+        return new(info.Volume,((ulong)info.IndexHigh<<32)|info.IndexLow,info.Links,((long)high<<32)|low);
     }
+    internal static long? Allocated(string path)=>Measure(path) is {Links:1} space?space.Bytes:null;
 
     internal static (List<FileGroup> Groups,int Skipped) Duplicates(Snapshot snap,List<DiskFile> files,long minimum,
         IProgress<string> progress,CancellationToken token)

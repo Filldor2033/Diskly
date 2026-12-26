@@ -89,11 +89,13 @@ public partial class MainWindow
         ChosenTab.Content="Выбранные · "+Display.Count(picked.Count);
         SelectedSize.Text=Tool==5?"Драйверы · только просмотр":$"Выбрано {Display.Count(picked.Count)}   ·   {Display.Size(bytes)}";
         CleanupHint.Text=Tool==5?"Системные пакеты защищены от удаления.":(selected?.Free is long avail ?
-           $"На снимке свободно {Display.Size(avail)}    ·    После очистки до {Display.Size(avail+bytes)}" : "Итоговый объём будет проверен перед удалением.");
+           $"На снимке свободно {Display.Size(avail)}    ·    Оценка на диске в симуляторе" : "Итоговый объём будет проверен перед удалением.");
         if(selected is {} s && s.Missed+s.Links>0 && Tool!=5) CleanupHint.Text+="    ·    Пропуски: "+(s.Missed+s.Links);
         CleanupHint.ToolTip=CleanupHint.Text;
         ClearPicks.IsEnabled=BatchButton.IsEnabled=picked.Count>0;
-        ClearPicks.Visibility=BatchButton.Visibility=Show(Tool!=5);
+        SimulationButton.Visibility=ClearPicks.Visibility=BatchButton.Visibility=Show(Tool!=5);
+        SimulationButton.IsEnabled=picked.Count>0 || (selected!=null && scenarios.TryGetValue((selected.Id,selected.UtcTicks),out var plans) && plans.Count>0);
+        SimulationButton.ToolTip=SimulationButton.IsEnabled?"Сравнить сценарии без удаления файлов":"Сначала отметьте файлы";
         if(Rows.ItemsSource is List<Entry> entries && !Cleaning)
         {
             MarkOverview(entries);Rows.Items.Refresh();
