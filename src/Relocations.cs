@@ -15,6 +15,7 @@ internal sealed class Relocations(Results results,string root)
     void Ordinary(Entry entry)
     {
         results.Add(entry,true);
+        if(results.ReportRow!=null)return;
         results.Track(root,entry);
         results.TrackFolder(entry);
     }

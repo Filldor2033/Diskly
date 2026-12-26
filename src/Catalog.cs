@@ -30,7 +30,7 @@ public sealed partial class Storage
     internal List<DiskFile> Catalog(Snapshot s,CancellationToken token,string prefix="")
     {
         using var db=Open();
-        var rows=new List<DiskFile>();
+        var rows=new List<DiskFile>(prefix.Length==0?(int)Math.Clamp(s.Files,0,500000):0);
         foreach(var f in Entries(db,s,false,token,prefix))
             rows.Add(new(f.Path,f.Bytes,f.Modified,f.Created,f.Written));
         return rows;

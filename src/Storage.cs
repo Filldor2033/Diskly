@@ -108,6 +108,7 @@ public sealed partial class Storage(string folder)
         var preferences=Preferences.Load(data);
         if(preferences.Excluded(root,true)) throw new IOException("Эта папка исключена из сканирования. Проверьте настройки.");
         forceFull |= preferences.Filtered;
+        int workingLimit=preferences.LowMemory?Math.Min(BufferLimit,6*1024*1024):BufferLimit;
         if (Paths.Equals(root, data) || root.StartsWith(data + "\\", StringComparison.OrdinalIgnoreCase))
             throw new IOException("В этой папке Diskly хранит снимки. Выберите другую область.");
         long? free = null;
@@ -165,7 +166,7 @@ public sealed partial class Storage(string folder)
             if (spilled) { Insert(kind,row); return; }
             buffer[kind].Add(row);
             footprint += row.Path.Length*2 + 96;
-            if (footprint < BufferLimit) return;
+            if (footprint < workingLimit) return;
             spilled=true;
             for(int i=0;i<2;i++)
             {
@@ -307,6 +308,9 @@ public sealed partial class Storage(string folder)
     }
 
     public Results Read(Snapshot current, Snapshot? previous, bool folders, CancellationToken token)
+        => ReadRows(current,previous,folders,token,null);
+
+    internal Results ReadRows(Snapshot current, Snapshot? previous, bool folders, CancellationToken token,Action<Entry>? report)
     {
         if (previous != null && (!previous.SameScope(current.Root) || previous.Id >= current.Id))
             throw new ArgumentException("Выберите два снимка одной области от более раннего к более позднему.");
@@ -320,11 +324,11 @@ public sealed partial class Storage(string folder)
             using var sr = skips.ExecuteReader();
             while (sr.Read()) { token.ThrowIfCancellationRequested(); excluded.Add(sr.GetString(0)); }
         }
-        var results = new Results();
+        var results = new Results {ReportRow=report};
         var rows = Entries(db, current, folders, token);
         if (previous == null)
         {
-            foreach (var item in rows) results.Add(new(item.Path,null,item.Bytes), false);
+            foreach (var item in rows) results.AddSize(item.Path,item.Bytes);
             return results;
         }
 

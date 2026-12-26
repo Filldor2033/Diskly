@@ -106,8 +106,21 @@ public sealed partial class Results
     readonly PriorityQueue<Entry, long>[] groups = [new(), new(), new(), new(), new(), new()];
     readonly int[] counts = new int[6];
     public int Count(Change filter) => counts[(int)filter];
+    internal Action<Entry>? ReportRow { get; set; }
+    internal void AddSize(string path,long bytes)
+    {
+        // Only materialise UI entries that could make the first 200.
+        var queue=groups[(int)Change.All];
+        if(ReportRow==null && queue.Count>=Limit && queue.Peek().Magnitude>=bytes)
+        {
+            counts[(int)Change.All]++;
+            return;
+        }
+        Add(new(path,null,bytes),false);
+    }
     public void Add(Entry entry, bool compare)
     {
+        if(ReportRow!=null){ReportRow(entry);return;}
         Insert(Change.All);
         if (compare) Insert(entry.Kind);
         void Insert(Change group)

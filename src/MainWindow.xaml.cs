@@ -50,6 +50,7 @@ public partial class MainWindow : Window
             await Reload();
             ready = true;
             Render();
+            if(prefs.CheckAtStart) _=CheckRelease(true);
         }
         catch (Exception ex)
         {
@@ -62,7 +63,7 @@ public partial class MainWindow : Window
     {
         incoming=null;
         (history, volumes) = await Task.Run(() => (store.History(), getDrives()));
-        if (root == "") root = history.FirstOrDefault()?.Root ?? volumes.FirstOrDefault()?.Root ?? "";
+        if (root == "") root = (prefs.StartOnLatest?history.FirstOrDefault()?.Root:null) ?? volumes.FirstOrDefault()?.Root ?? "";
         if (root.Length > 0 && SelectedDisk < 0 && Path.GetPathRoot(root) == root && !history.Any(s => s.SameScope(root)))
             root = volumes.FirstOrDefault()?.Root ?? "";
         startIndex = Math.Max(0, SelectedDisk);
@@ -142,6 +143,11 @@ public partial class MainWindow : Window
         if (!ready || closing) return;
         pulseLoad?.Cancel();
         StopHealth();
+        if(!Cleaning && catalogScope!=null)
+        {
+            catalogScope=null;catalog=[];buckets=[];copies=null;shown=[];
+            CleanGroups.ItemsSource=null;CleanFiles.ItemsSource=null;
+        }
         AcceptIncoming();
         active?.Cancel();
         PulsePanel.Visibility = CleanupPanel.Visibility = StudySnapshot.Visibility = AnalysisPanel.Visibility = Notice.Visibility = ResultsView.Visibility = HistoryView.Visibility = Working.Visibility =
@@ -366,7 +372,7 @@ public partial class MainWindow : Window
             selected = history.Single(s => s.Id == id);
             configuring = true;
             FileView.IsChecked = true;
-            if (history.Any(s => s.SameScope(root) && s.Id < id)) Compare.IsChecked = true;
+            if (prefs.CompareOnScan && history.Any(s => s.SameScope(root) && s.Id < id)) Compare.IsChecked = true;
             configuring = false;
         }
         catch (OperationCanceledException) { }
@@ -404,6 +410,7 @@ public partial class MainWindow : Window
         active?.Cancel();
         Cancel.IsEnabled = false;
         if (scanning) Job.Text = "Отменяем сканирование…";
+        else if (exporting) Job.Text = "Отменяем сохранение отчёта…";
         else EmptyState("Загрузка отменена", "Выберите снимок в истории, чтобы открыть его снова.");
     }
 
@@ -411,10 +418,11 @@ public partial class MainWindow : Window
     {
         if (batchRunning) { active?.Cancel(); e.Cancel=true; return; }
         StopHealth();
+        updateStop.Cancel();
         closing = true;
         watchTimer.Stop();watchScan?.Cancel();pulseLoad?.Cancel();
         active?.Cancel();
-        e.Cancel = scanning || maintaining || watchScan!=null;
+        e.Cancel = exporting || transfer!=null || scanning || maintaining || watchScan!=null;
     }
 
     void CopyPath(object sender, RoutedEventArgs e)

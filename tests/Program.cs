@@ -62,6 +62,79 @@ class Checks
         catch(OperationCanceledException){Check(true,"Simulation cancellation");}
     }
 
+    static void ReportChecks(Snapshot current,Snapshot previous,Snapshot many)
+    {
+        var progress=new Progress<string>();
+        var report=Path.Combine(work,"report.html");
+        var csv=Path.Combine(work,"report.csv");
+        Check(Reports.Write(db,current,previous,false,Change.Grew,report,true,progress,default)==1
+            && File.ReadAllText(report).Contains("Эпизод.mkv"),"HTML comparison uses selected filter");
+        Check(Reports.Write(db,many,null,false,Change.All,csv,false,progress,default)==220 &&
+            File.ReadLines(csv).Count()==221,"CSV includes rows beyond first 200");
+        Check(Reports.Csv("=1+1").Contains("'=1+1") && Reports.Csv("a;b").StartsWith('"'),"Spreadsheet formula protection and quoting");
+        var folderReport=Path.Combine(work,"folders.csv");
+        Check(Reports.Write(db,current,previous,true,Change.All,folderReport,false,progress,default)==
+            db.Read(current,previous,true,default).Count(Change.All),"Folder report matches comparison");
+        var original=File.ReadAllText(csv);
+        try{Reports.Write(db,current,null,true,Change.All,csv,false,progress,default);throw new Exception("Overwrote report");}
+        catch(IOException){Check(original==File.ReadAllText(csv),"Export preserves existing files");}
+        try{Reports.Write(db,current,null,true,Change.All,csv+"2",false,progress,new CancellationToken(true));}
+        catch(OperationCanceledException){}
+        Check(!File.Exists(csv+"2")&&!Directory.EnumerateFiles(work,"report*.tmp").Any(),"Cancelled report cleanup");
+    }
+
+    static async Task UpdateChecks()
+    {
+        byte[] source=[1,2,3,4,5];
+        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source));
+        var release=new {tag_name="v1.2.0",draft=false,prerelease=false,assets=new[]{
+            new {name="Diskly-1.2.0-win-x64.msi",size=source.Length,digest="sha256:"+hash,
+                browser_download_url="https://github.com/Filldor2033/Diskly/releases/download/v1.2.0/Diskly-1.2.0-win-x64.msi"}}};
+        string json=System.Text.Json.JsonSerializer.Serialize(release);
+        var latest=Updates.Parse(json);
+        Check(latest.Number>Updates.Current && latest.Files.Count==1 && Updates.Parse(json.Replace("github.com","example.org")).Files.Count==0,
+            "Update version, trusted release, foreign URL rejected");
+        var file=latest.Files[0];
+        string target=Path.Combine(work,"update.test");
+        var progress=new Progress<int>();
+        await Updates.SaveChecked(new MemoryStream(source),file,target,progress,default);
+        Check(File.ReadAllBytes(target).SequenceEqual(source),"Verified download contents");
+        try{await Updates.SaveChecked(new MemoryStream([1,2,3,4,6]),file,target+"-bad",progress,default);throw new Exception("Mismatch ignored");}
+        catch(InvalidDataException){Check(!File.Exists(target+"-bad"),"Corrupt update rejected");}
+        try{await Updates.SaveChecked(new MemoryStream(source),file,target+"-cancel",progress,new CancellationToken(true));}
+        catch(OperationCanceledException){}
+        Check(!File.Exists(target+"-cancel")&&!Directory.EnumerateFiles(work,"*.part").Any(),"Cancelled download cleanup");
+    }
+
+    static void AllocationSample()
+    {
+        string directory=Path.GetFullPath(Path.Combine("test-data",Guid.NewGuid().ToString("N")));
+        var storage=new Storage(directory);
+        storage.History();
+        using(var sql=new SqliteConnection($"Data Source={directory}\\history.sqlite3;Pooling=False"))
+        {
+            sql.Open();
+            using var command=sql.CreateCommand();
+            command.CommandText="""
+                INSERT INTO scans VALUES(1,'T:\',638990000000000000,600000000,100000,0,0,0,85899345920);
+                WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<100000)
+                INSERT INTO items SELECT 1,0,'Fixture/'||i||'.bin',6000 FROM seq;
+                """;
+            command.ExecuteNonQuery();
+        }
+        var snap=storage.History().Single();
+        storage.Optimize(new Progress<string>(),default);
+        storage.Read(snap,null,false,default);
+        long start=GC.GetAllocatedBytesForCurrentThread();
+        var rows=storage.Read(snap,null,false,default);
+        long overview=GC.GetAllocatedBytesForCurrentThread()-start;
+        start=GC.GetAllocatedBytesForCurrentThread();
+        var all=storage.Catalog(snap,default);
+        long catalog=GC.GetAllocatedBytesForCurrentThread()-start;
+        Check(rows.Count(Change.All)==100000 && rows.Rows(Change.All).Count==200 && all.Count==100000,"100k snapshot results");
+        Console.WriteLine($"Overview allocations: {overview} bytes, catalog allocations: {catalog} bytes");
+    }
+
     static void Core()
     {
         db = new Storage(Path.Combine(work, "db"));
@@ -126,12 +199,17 @@ class Checks
         File.WriteAllText(Path.Combine(excluded,"ignore2","data"),"visible");
         File.WriteAllText(Path.Combine(excluded,"test.TMP"),"text");
         prefsStore.Scan(excluded,capture,default);
+        File.WriteAllText(Path.Combine(prefsDir,"preferences.json"),"""{"Accent":2,"Cards":2,"Compact":true,"Circular":true}""");
+        var legacy=Preferences.Load(prefsDir);
+        Check(legacy==new Preferences(2,2,true,true),"0.9 preferences retain appearance and offline defaults");
         var prefs=new Preferences(2,2,true,true,[Path.Combine(excluded,"ignore")],["*.tmp"]);
         prefs.Save(prefsDir);
         prefsStore.Scan(excluded,capture,default);
         var scans=prefsStore.History();
         Check(scans[0].Files==1 && scans[0].Missed==2 && Preferences.Load(prefsDir).Compact,"Scoped exclusion and case insensitive wildcard");
         Check(prefsStore.Read(scans[0],scans[1],false,default).Count(Change.All)==0,"Exclusions do not fabricate losses");
+        ReportChecks(second,first,third);
+        UpdateChecks().GetAwaiter().GetResult();
         SimulationChecks();
         StorageTest();
         RecycleTest(work,false);
@@ -723,6 +801,7 @@ class Checks
         window = new MainWindow(db, Demo) { WindowStartupLocation=WindowStartupLocation.Manual, Left=-4200, Top=0, ShowInTaskbar=false };
         window.Show();
         Wait(() => Find<Grid>("Empty").Visibility == Visibility.Collapsed && Find<DockPanel>("ResultsView").IsVisible);
+        Check(Find<Button>("Export").IsVisible && Find<Button>("Export").IsEnabled,"Overview report action");
         Screenshot("overview");
         var disk=new DiskVitals(0,"North 970","C: D:","NVMe",1024*GB,0,42,8,1520,0,0,"SSD");
         var hdd=disk with {Number=1,Name="Archive",Volumes="S:",Bus="SATA",Kind="HDD",Wear=null,Starts=2500,StartsMax=50000,Parks=26000,ParksMax=300000};
@@ -786,6 +865,15 @@ class Checks
         Wait(()=>Find<UniformGrid>("Drives").Columns==2);
         Check(window.Width==880 && Preferences.Load(db.DataFolder).Accent==1,"Personalization persistence and compact layout");
         Screenshot("options");
+        Find<RadioButton>("GeneralTab").IsChecked=true;
+        Find<CheckBox>("Economy").IsChecked=true;
+        Press("ApplyOptions");
+        Wait(()=>Find<Button>("CheckUpdate").IsVisible);
+        Check(Preferences.Load(db.DataFolder) is {LowMemory:true,CheckAtStart:false,CompareOnScan:true} &&
+            Find<TextBlock>("VersionText").Text=="Diskly 1.0.0","General settings, offline by default");
+        Screenshot("general");
+        Find<CheckBox>("Economy").IsChecked=false;
+        Find<RadioButton>("LookTab").IsChecked=true;
         choices.SelectedIndex=0;
         Find<ComboBox>("CountChoice").SelectedIndex=2;
         Find<CheckBox>("Slim").IsChecked=false;
@@ -872,6 +960,7 @@ class Checks
         chooser.IsDropDownOpen = false;
         Find<ComboBox>("Earlier").SelectedIndex = 1;
         Wait(() => Find<DockPanel>("ResultsView").IsVisible);
+        Check(Find<Button>("Export").IsVisible && Find<Button>("Export").IsEnabled,"Comparison report action");
         Screenshot("compare");
         Check(TrashButtons(table).Any(b => b.IsVisible) && TrashButtons(table).All(b => !b.IsVisible || b.DataContext is Entry {After:not null}),"No recycle action on removed files");
         Press("Theme");
@@ -980,6 +1069,13 @@ class Checks
     {
         try
         {
+            if(args is ["--check-release"])
+            {
+                var latest=Updates.Check(default).GetAwaiter().GetResult();
+                Console.WriteLine($"Stable release {latest.Number}, supported assets {latest.Files.Count}");
+                return 0;
+            }
+            if(args is ["--memory"]){AllocationSample();return 0;}
             if(args is ["--sensors"])
             {
                 foreach(bool helper in new[]{false,true})

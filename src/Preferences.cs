@@ -8,7 +8,8 @@ using System.Windows.Media;
 namespace Diskly;
 
 internal record Preferences(int Accent=0,int Cards=3,bool Compact=false,bool Circular=false,
-    string[]? Folders=null,string[]? Masks=null)
+    string[]? Folders=null,string[]? Masks=null,bool CompareOnScan=true,bool StartOnLatest=true,
+    bool LowMemory=false,bool CheckAtStart=false,bool ToTray=false)
 {
     internal static Preferences Load(string directory)
     {
@@ -152,6 +153,12 @@ public partial class MainWindow
         CountChoice.SelectedIndex=prefs.Cards-1;
         Slim.IsChecked=prefs.Compact;
         CircleChoice.IsChecked=prefs.Circular;
+        CompareAfterScan.IsChecked=prefs.CompareOnScan;
+        LatestScope.IsChecked=prefs.StartOnLatest;
+        Economy.IsChecked=prefs.LowMemory;
+        CheckOnStart.IsChecked=prefs.CheckAtStart;
+        MinimizeToTray.IsChecked=prefs.ToTray;
+        VersionText.Text="Diskly "+Updates.Current.ToString(3);
         exclusions.Clear();
         exclusions.AddRange(prefs.Folders??[]);
         IgnorePaths.ItemsSource=exclusions;
@@ -160,6 +167,14 @@ public partial class MainWindow
         OptionStatus.Text="";
         try { Integration.IsChecked=ExplorerMenu.Installed(); }
         catch(Exception ex) {Integration.IsEnabled=false;OptionStatus.Text=ex.Message;}
+    }
+    void OpenData(object sender,RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(store.DataFolder){UseShellExecute=true});
+        }
+        catch(Exception ex){Error(ex);}
     }
     void AddIgnore(object sender,RoutedEventArgs e)
     {
@@ -187,7 +202,8 @@ public partial class MainWindow
             if(patterns.Any(m=>m.IndexOfAny(['\\','/',':','"','<','>','|'])>=0 || m.All(c=>c=='*') || m=="*.*"))
                 throw new IOException("Введите имена или маски файлов через точку с запятой. Для папок используйте кнопку «Добавить».");
             var value=new Preferences(AccentChoice.SelectedIndex<0?prefs.Accent:AccentChoice.SelectedIndex,CountChoice.SelectedIndex+1,Slim.IsChecked==true,
-                CircleChoice.IsChecked==true,exclusions.ToArray(),patterns);
+                CircleChoice.IsChecked==true,exclusions.ToArray(),patterns,CompareAfterScan.IsChecked==true,
+                LatestScope.IsChecked==true,Economy.IsChecked==true,CheckOnStart.IsChecked==true,MinimizeToTray.IsChecked==true);
             if(Integration.IsEnabled && Integration.IsChecked!=ExplorerMenu.Installed()) ExplorerMenu.Change(Integration.IsChecked==true);
             value.Save(store.DataFolder);
             if(prefs.Compact!=value.Compact)ApplyScale(value.Compact);

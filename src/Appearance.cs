@@ -150,7 +150,12 @@ public partial class MainWindow
 
     void WindowChanged(object sender, EventArgs e)
     {
-        if (Frame is null || WindowState == WindowState.Minimized) return;
+        if (Frame is null) return;
+        if(WindowState==WindowState.Minimized)
+        {
+            if(ready && prefs.ToTray && !closing)HideToTray(this,new RoutedEventArgs());
+            return;
+        }
         bool max = WindowState == WindowState.Maximized;
         Frame.CornerRadius = new CornerRadius(max ? 0 : 18);
         Frame.BorderThickness = new Thickness(max ? 0 : 1);
