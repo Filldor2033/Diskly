@@ -283,7 +283,7 @@
           <TextBlock Style="{StaticResource Hint}" Text="Проверка обращается к GitHub. Имена файлов и снимки остаются на компьютере. Скачивание и установка — только по вашему выбору." TextWrapping="Wrap"/>
           <WrapPanel Margin="0,15,0,0">
            <Button x:Name="CheckUpdate" Click="CheckNow" Content="Проверить обновления" Padding="12,8"/>
-           <Button x:Name="GetMsi" Content="MSI" Click="DownloadUpdate" Margin="8,0,0,0" ToolTip="Скачать установщик" Visibility="Collapsed"/>
+           <Button x:Name="GetExe" Content="EXE" Click="DownloadUpdate" Margin="8,0,0,0" ToolTip="Скачать установщик" Visibility="Collapsed"/>
            <Button x:Name="GetZip" Content="ZIP" Click="DownloadUpdate" Margin="8,0,0,0" ToolTip="Скачать переносимую сборку" Visibility="Collapsed"/>
            <Button x:Name="CancelUpdate" Content="Отмена" Style="{StaticResource Link}" Click="StopDownload" Visibility="Collapsed"/>
           </WrapPanel>

@@ -88,12 +88,14 @@ class Checks
         byte[] source=[1,2,3,4,5];
         var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source));
         var release=new {tag_name="v1.2.0",draft=false,prerelease=false,assets=new[]{
-            new {name="Diskly-1.2.0-win-x64.msi",size=source.Length,digest="sha256:"+hash,
-                browser_download_url="https://github.com/Filldor2033/Diskly/releases/download/v1.2.0/Diskly-1.2.0-win-x64.msi"}}};
+            new {name="Diskly-1.2.0-win-x64.exe",size=source.Length,digest="sha256:"+hash,
+                browser_download_url="https://github.com/Filldor2033/Diskly/releases/download/v1.2.0/Diskly-1.2.0-win-x64.exe"}}};
         string json=System.Text.Json.JsonSerializer.Serialize(release);
         var latest=Updates.Parse(json);
         Check(latest.Number>Updates.Current && latest.Files.Count==1 && Updates.Parse(json.Replace("github.com","example.org")).Files.Count==0,
             "Update version, trusted release, foreign URL rejected");
+        Check(Updates.Parse(json.Replace(".exe",".msi")).Files.Count==0 &&
+            Updates.Parse(json.Replace(".exe",".zip")).Files.Count==1,"Setup EXE and portable ZIP only");
         var file=latest.Files[0];
         string target=Path.Combine(work,"update.test");
         var progress=new Progress<int>();

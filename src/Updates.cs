@@ -27,7 +27,7 @@ internal static class Updates
         foreach(var asset in root.GetProperty("assets").EnumerateArray())
         {
             string? name=asset.GetProperty("name").GetString();
-            if(name!=$"Diskly-{number}-win-x64.zip" && name!=$"Diskly-{number}-win-x64.msi")continue;
+            if(name!=$"Diskly-{number}-win-x64.zip" && name!=$"Diskly-{number}-win-x64.exe")continue;
             string address=$"{Releases}/download/{tag}/{name}";
             if(asset.GetProperty("browser_download_url").GetString()!=address)continue;
             long size=asset.GetProperty("size").GetInt64();
@@ -106,7 +106,7 @@ public partial class MainWindow
         VersionDot.Visibility=Visibility.Collapsed;
         PrefsTab.ToolTip="Настройки";
         CheckUpdate.IsEnabled=false;
-        GetZip.Visibility=GetMsi.Visibility=Visibility.Collapsed;
+        GetZip.Visibility=GetExe.Visibility=Visibility.Collapsed;
         UpdateInfo.Text="Проверяем стабильные выпуски на GitHub…";
         try
         {
@@ -118,7 +118,7 @@ public partial class MainWindow
             VersionDot.Visibility=Visibility.Visible;
             foreach(var file in latest.Files)
             {
-                var button=file.Name.EndsWith(".zip")?GetZip:GetMsi;
+                var button=file.Name.EndsWith(".zip")?GetZip:GetExe;
                 button.Tag=file;button.Visibility=Visibility.Visible;
             }
             if(latest.Files.Count==0)UpdateInfo.Text+=" Проверяемых файлов пока нет.";
@@ -131,13 +131,13 @@ public partial class MainWindow
     async void DownloadUpdate(object sender,RoutedEventArgs e)
     {
         if(transfer!=null || checking || sender is not FrameworkElement {Tag:ReleaseFile file})return;
-        var dialog=new SaveFileDialog {FileName=file.Name,Filter=file.Name.EndsWith(".zip")?"Архив ZIP|*.zip":"Установщик MSI|*.msi",OverwritePrompt=false};
+        var dialog=new SaveFileDialog {FileName=file.Name,Filter=file.Name.EndsWith(".zip")?"Архив ZIP|*.zip":"Установщик EXE|*.exe",OverwritePrompt=false};
         if(dialog.ShowDialog(this)!=true)return;
         if(File.Exists(dialog.FileName)||!Path.GetExtension(file.Name).Equals(Path.GetExtension(dialog.FileName),StringComparison.OrdinalIgnoreCase))
         {UpdateInfo.Text="Выберите новое имя с исходным расширением.";return;}
         using var cts=transfer=CancellationTokenSource.CreateLinkedTokenSource(updateStop.Token);
         cts.CancelAfter(TimeSpan.FromMinutes(15));
-        CheckUpdate.IsEnabled=GetZip.IsEnabled=GetMsi.IsEnabled=false;
+        CheckUpdate.IsEnabled=GetZip.IsEnabled=GetExe.IsEnabled=false;
         CancelUpdate.Visibility=Visibility.Visible;
         var progress=new Progress<int>(v=>{if(transfer==cts)UpdateInfo.Text=$"Скачиваем {file.Name} · {v} %";});
         UpdateInfo.Text="Начинаем загрузку…";
@@ -152,7 +152,7 @@ public partial class MainWindow
         {
             transfer=null;
             if(closing)Close();
-            CheckUpdate.IsEnabled=GetZip.IsEnabled=GetMsi.IsEnabled=true;
+            CheckUpdate.IsEnabled=GetZip.IsEnabled=GetExe.IsEnabled=true;
             CancelUpdate.Visibility=Visibility.Collapsed;
         }
     }
