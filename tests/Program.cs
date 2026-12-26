@@ -233,34 +233,8 @@ class Checks
 
     static void ExportIcon()
     {
-        var image = (DrawingImage)Application.Current.FindResource("Logo");
-        int[] sizes = [16, 24, 32, 48, 64, 128, 256];
-        using var output = new BinaryWriter(File.Create(Path.Combine(work, "Diskly.ico")));
-        output.Write((short)0);
-        output.Write((short)1);
-        output.Write((short)sizes.Length);
-        int offset = 6 + 16 * sizes.Length;
-        using var images = new MemoryStream();
-        foreach (var size in sizes)
-        {
-            var drawing = new DrawingVisual();
-            using (var context = drawing.RenderOpen()) context.DrawImage(image, new Rect(0,0,size,size));
-            var bitmap = new RenderTargetBitmap(size,size,96,96,PixelFormats.Pbgra32);
-            bitmap.Render(drawing);
-            var png = new PngBitmapEncoder();
-            png.Frames.Add(BitmapFrame.Create(bitmap));
-            using var buffer = new MemoryStream();
-            png.Save(buffer);
-            output.Write((byte)size);
-            output.Write((byte)size);
-            output.Write((short)0);
-            output.Write((short)1);
-            output.Write((short)32);
-            output.Write((int)buffer.Length);
-            output.Write(offset + (int)images.Length);
-            buffer.WriteTo(images);
-        }
-        output.Write(images.ToArray());
+        using var output=File.Create(Path.Combine(work,"Diskly.ico"));
+        BrandIcon.Write((DrawingImage)Application.Current.FindResource("Logo"),output,[16,24,32,48,64,128,256]);
     }
 
     static Storage lab=null!;
@@ -700,9 +674,22 @@ class Checks
         Check(hdd.Grade=="Отлично" && (hdd with {State=2}).Grade=="Плохо" && (hdd with{Parks=280000}).Grade=="Внимание" &&
             (disk with{State=5,Temp=null, Wear=null}).Grade=="Мало данных" && (disk with{ReadErrors=null}).Grade=="Хорошо","Disk health scale including mechanical cycles");
         Check(disk.Alert(null)==null && (disk with {Wear=9,ReadErrors=1}).Alert(disk)!=null,"Health deterioration");
+        byte[] ata=new byte[516];
+        ata[4]=16;ata[6]=5;ata[18]=194;ata[23]=39;ata[30]=197;ata[42]=198;ata[54]=9;ata[59]=85;
+        ata[515]=unchecked((byte)-ata.Sum(x=>(int)x));
+        var sata=DeviceSensors.DecodeAta(hdd with{Temp=null,Hours=null},ata);
+        Check(sata is {Temp:39,Hours:85,Reallocated:0,Pending:0,Uncorrectable:0} &&
+            (sata with{Pending=1}).Grade=="Внимание" && (sata with{PredictFailure=true}).Grade=="Плохо","SATA SMART sectors and failure prediction");
+        ata[23]++;
+        Check(DeviceSensors.DecodeAta(hdd,ata).Reallocated==null,"Invalid ATA checksum ignored");
+        byte[] raw=new byte[560];
+        raw[8]=3;raw[12]=2;raw[24]=40;raw[29]=2;raw[49]=59;raw[50]=1;raw[53]=14;raw[176]=44;
+        var measured=DeviceSensors.Decode(disk,raw);
+        Check(measured is {Temp:42,Wear:14,Hours:44,MediaErrors:0} && DeviceSensors.Decode(disk,raw[..80])==disk,"NVMe telemetry and truncated descriptor");
+        Check((disk with{Temp=null,Hours=null,Wear=null,ReadErrors=null,WriteErrors=null,Denied=true}).Grade=="Мало данных","Missing sensor access is not good health");
         bool stopped=false;
         window.ReadVitals=async (line,token)=>{
-            line("D"+System.Text.Json.JsonSerializer.Serialize(new[]{disk,hdd with{Temp=null,State=1}}));
+            line("D"+System.Text.Json.JsonSerializer.Serialize(new[]{disk,sata with{State=1}}));
             for(int i=0;i<36;i++) line("R"+System.Text.Json.JsonSerializer.Serialize(new[]{new DiskRate(0,MB*(5+i%13),MB*(3+i%7))}));
             try{await Task.Delay(Timeout.Infinite,token);} finally {stopped=true;}
         };
@@ -714,19 +701,37 @@ class Checks
         Find<ComboBox>("DiskSelect").SelectedIndex=1;
         Check(Find<TextBlock>("OverallGrade").Text=="Внимание" && Find<TextBlock>("ParksText").Text.Contains("300"),"HDD counters");
         Screenshot("hdd");
-        Check(Find<TextBlock>("SensorTemp").Text=="—" && Find<TextBlock>("HealthWarning").IsVisible && Find<Canvas>("SpeedCanvas").Children.Count==0,"Missing sensors and per-disk rates");
+        Check(Find<TextBlock>("SensorWear").Text=="0" && Find<TextBlock>("HealthWarning").IsVisible && Find<Canvas>("SpeedCanvas").Children.Count==0,"Mechanical sector counts and per-disk rates");
         Find<RadioButton>("Home").IsChecked=true;
         Wait(()=>stopped && Find<DockPanel>("ResultsView").IsVisible);
 
         Find<RadioButton>("PrefsTab").IsChecked=true;
-        Find<ComboBox>("AccentChoice").SelectedIndex=1;
+        var choices=Find<ListBox>("AccentChoice");
+        var samples=new HashSet<string>();
+        foreach(int i in new[]{0,2,3,1})
+        {
+            choices.SelectedIndex=i;
+            Press("ApplyOptions");
+            var current=(MainWindow.Accent)choices.SelectedItem;
+            using var small=BrandIcon.Small(current.Logo);
+            using var buffer=new MemoryStream();
+            small.Save(buffer);
+            samples.Add(Convert.ToBase64String(buffer.ToArray()));
+            Check(ReferenceEquals(window.Icon,current.Logo) && ReferenceEquals(Find<Image>("BrandMark").Source,current.Logo)
+                && Preferences.Load(db.DataFolder).Accent==i,"Matching logo for "+current.Name);
+        }
+        Check(samples.Count==4,"Four distinct notification area icons");
+        Press("Theme");
+        Check(ReferenceEquals(window.Icon,Application.Current.FindResource("LogoMint")),"Logo survives theme change");
+        Screenshot("accent-light");
+        Press("Theme");
         Find<ComboBox>("CountChoice").SelectedIndex=1;
         Find<CheckBox>("Slim").IsChecked=true;
         Press("ApplyOptions");
         Wait(()=>Find<UniformGrid>("Drives").Columns==2);
         Check(window.Width==880 && Preferences.Load(db.DataFolder).Accent==1,"Personalization persistence and compact layout");
         Screenshot("options");
-        Find<ComboBox>("AccentChoice").SelectedIndex=0;
+        choices.SelectedIndex=0;
         Find<ComboBox>("CountChoice").SelectedIndex=2;
         Find<CheckBox>("Slim").IsChecked=false;
         Press("ApplyOptions");
@@ -773,6 +778,7 @@ class Checks
         Find<RadioButton>("Study").IsChecked = true;
         Wait(() => Find<Grid>("AnalysisPanel").IsVisible && Find<Canvas>("Mosaic").Children.Count > 0);
         Screenshot("map");
+        Check(Find<Button>("ChangeMap").Content.ToString()=="Круговая","Circular map button label");
         Press("ChangeMap");
         Check(Find<Canvas>("Mosaic").Children.OfType<System.Windows.Shapes.Path>().Any(),"Circular map");
         Screenshot("ring");
@@ -919,6 +925,26 @@ class Checks
     {
         try
         {
+            if(args is ["--sensors"])
+            {
+                foreach(bool helper in new[]{false,true})
+                {
+                    using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(45));
+                    bool received=false;
+                    void Report(string line)
+                    {
+                        if(line[0]!='D')return;
+                        foreach(var d in System.Text.Json.JsonSerializer.Deserialize<DiskVitals[]>(line[1..])!)
+                            Console.WriteLine($"Helper={helper} {d.Media} {d.Bus} denied={d.Denied} temp={d.Temp} wear={d.Wear} hours={d.Hours} realloc={d.Reallocated} pending={d.Pending} failed={d.Uncorrectable} health={d.Grade}");
+                        received=true;
+                        stop.Cancel();
+                    }
+                    try { (helper?DriveProbe.Helper(Report,stop.Token,false):DriveProbe.Stream(Report,stop.Token)).GetAwaiter().GetResult(); }
+                    catch(OperationCanceledException) when(received){}
+                    Check(received,"Read-only drive sensor query");
+                }
+                return 0;
+            }
             if (args is ["--readme"]){ReadmeExample();return 0;}
             if (args is ["--watch-only"])
             {

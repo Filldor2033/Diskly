@@ -219,7 +219,7 @@ public partial class MainWindow
     void MapResized(object sender,SizeChangedEventArgs e) => PaintMap();
     void PaintMap()
     {
-        ChangeMap.Content=prefs.Circular?"Блоки":"По кругу";
+        ChangeMap.Content=prefs.Circular?"Блоки":"Круговая";
         Mosaic.Children.Clear();
         if (map == null || Mosaic.ActualWidth < 5 || Mosaic.ActualHeight < 5 || !MapPanel.IsVisible) return;
         if (map.Bytes == 0) { Mosaic.Children.Add(new TextBlock {Text = "Нет данных ненулевого размера",Margin = new Thickness(12)}); return; }

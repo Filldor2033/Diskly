@@ -30,7 +30,7 @@ public partial class MainWindow : Window
         getDrives = drives;
         SourceInitialized += (_,_) => ((System.Windows.Interop.HwndSource)PresentationSource.FromVisual(this)).AddHook(WindowMessage);
         InitializeComponent();
-        AccentChoice.ItemsSource=new[]{"Мандарин","Мята","Лазурь","Янтарь"};
+        AccentChoice.ItemsSource=accents;
         CountChoice.ItemsSource=new[]{"Одна","Две","Три"};
         InitPreferences();
         InitializeWatch();
